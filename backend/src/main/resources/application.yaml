@@ -28,6 +28,10 @@ allegro:
   token-encryption-key: ${ALLEGRO_TOKEN_ENCRYPTION_KEY:}
   redirect-uri: http://localhost:8080/api/integrations/allegro/callback
   frontend-uri: http://localhost:5173
+  debug: ${ALLEGRO_DEBUG:false}
+
+supplier:
+  mock: ${SUPPLIER_MOCK:false}
 
 management:
   endpoints:

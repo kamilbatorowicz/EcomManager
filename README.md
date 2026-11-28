@@ -214,7 +214,7 @@ Panel zawiera widok startowy. Karty modułów opisują planowane funkcje, nie wy
 ### Połączenie z Allegro Sandbox
 
 1. W aplikacji zarejestrowanej w Allegro Sandbox wybierz autoryzację przez przeglądarkę i dodaj dokładny adres przekierowania `http://localhost:8080/api/integrations/allegro/callback`.
-2. Udostępnij aplikacji zakres `allegro:api:profile:read`, wykorzystywany do odczytu konta przez `/me`.
+2. Udostępnij aplikacji zakresy: `allegro:api:profile:read` (odczyt konta przez `/me`), `allegro:api:sale:offers:read` i `allegro:api:sale:offers:write` (odczyt i zmiana własnych ofert) oraz `allegro:api:orders:read` (odczyt zamówień). Po zmianie zakresów połącz konto ponownie.
 3. W głównym `.env` ustaw `ALLEGRO_CLIENT_ID`, `ALLEGRO_CLIENT_SECRET` oraz `ALLEGRO_USER_AGENT`. Wzór znajduje się w `.env.example`.
 4. Ustaw `ALLEGRO_TOKEN_ENCRYPTION_KEY` jako klucz Base64 z 32 losowych bajtów. W istniejącym lokalnym `.env` klucz został wygenerowany podczas dodawania tej funkcji. Dla nowej instalacji wygeneruj go w PowerShell poleceniem `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` i zachowaj wynik w `.env`.
 5. Uruchom PostgreSQL, backend i frontend. Po zmianach `.env` uruchom backend ponownie.
@@ -227,12 +227,18 @@ Tokeny pozostają w backendzie i są szyfrowane AES-256-GCM przed zapisem w Post
 
 Zadanie w tle co minutę sprawdza termin ważności tokena i odświeża go na dwie minuty przed wygaśnięciem. Nowa para tokenów zastępuje poprzednią w jednej transakcji. Blokada rekordu w bazie chroni przed równoległym odświeżaniem. Błąd przejściowy pozwala ponowić próbę, a odpowiedź `invalid_grant` wymaga ponownej autoryzacji.
 
-Ta wersja przechowuje jedno połączone konto Allegro dla całej lokalnej instalacji. Połączenie innego konta zastępuje poprzednie po poprawnym odczycie `/me`. Skonfigurowane adresy dotyczą wyłącznie Sandboxa. Do obsługi ofert dojdą osobne funkcje i odpowiednie zakresy dostępu.
+Ta wersja przechowuje dwa połączone konta Allegro Sandbox: konto sprzedażowe (`SALES`, domyślne) i konto dostawcy (`SUPPLIER`). Każde ma osobny rekord i osobne tokeny. Połączenie konta w danej roli zastępuje poprzednie po poprawnym odczycie `/me`. Konto dostawcy łącz w osobnym oknie prywatnym przeglądarki, aby zalogować się na drugie konto Allegro. Skonfigurowane adresy dotyczą wyłącznie Sandboxa. Do obsługi ofert dojdą osobne funkcje i odpowiednie zakresy dostępu.
 
 | Endpoint | Zastosowanie |
 | --- | --- |
-| `GET /api/integrations/allegro/status` | Status połączenia bez tokenów |
-| `POST /api/integrations/allegro/authorize` | Rozpoczęcie autoryzacji z panelu na `http://localhost:5173` |
+| `GET /api/integrations/allegro/status?role=SALES\|SUPPLIER` | Status połączenia bez tokenów (domyślnie `SALES`) |
+| `POST /api/integrations/allegro/authorize?role=SALES\|SUPPLIER` | Rozpoczęcie autoryzacji z panelu na `http://localhost:5173` |
+| `POST /api/supplier-offers` | Dodanie oferty dostawcy po linku (`{"url": "..."}`) |
+| `GET /api/supplier-offers`, `GET /api/supplier-offers/{id}`, `GET .../{id}/observations` | Lista, szczegóły i historia obserwacji |
+| `POST /api/supplier-offers/{id}/refresh` | Odświeżenie danych (`CHANGED`, `UNCHANGED`, `UNAVAILABLE`) |
+| `GET/POST/DELETE /api/dev/mock-supplier/{id}` | Symulacja zdarzeń u dostawcy, np. `{"priceChangePercent":10,"quantity":0,"handlingTimeDays":5,"mode":"REMOVED"}` (tylko `SUPPLIER_MOCK=true`) |
+
+Flaga `SUPPLIER_MOCK=true` włącza atrapę dostawcy: link w formacie Allegro (np. `https://allegro.pl/oferta/cokolwiek-1234567890`) tworzy symulowaną ofertę (`ALLEGRO_SIMULATED`) z danymi wyliczonymi z ID. Dane nie pochodzą z Allegro. Wyłącz ją w środowiskach produkcyjnych.
 | `GET /api/integrations/allegro/callback` | Odbiór odpowiedzi i powrót do panelu |
 
 Przepływ jest oparty na [dokumentacji autoryzacji Allegro](https://developer.allegro.pl/tutorials/uwierzytelnianie-i-autoryzacja-zlq9e75GdIR).

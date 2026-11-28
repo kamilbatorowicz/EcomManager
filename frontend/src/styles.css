@@ -60,3 +60,23 @@
     .integration-card { align-items: stretch; flex-direction: column; }
   }
 }
+
+.supplier-offers { margin: 2rem 0; }
+.supplier-form { display: flex; gap: .5rem; margin-bottom: 1rem; }
+.supplier-form input { flex: 1; padding: .6rem .8rem; border: 1px solid #c9cfd8; border-radius: 8px; font: inherit; }
+.supplier-offers button { padding: .45rem .8rem; border-radius: 8px; border: 1px solid #c9cfd8; background: #fff; font: inherit; cursor: pointer; }
+.supplier-offers .supplier-form button { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.supplier-offers .table-wrap { overflow-x: auto; }
+.supplier-offers table { width: 100%; border-collapse: collapse; }
+.supplier-offers th, .supplier-offers td { text-align: left; padding: .6rem; border-bottom: 1px solid #e3e7ee; vertical-align: top; }
+.supplier-offers .actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.supplier-offers .badge.sim { margin-left: .5rem; }
+.supplier-offers .notice.error { color: #b42318; }
+.supplier-offers .muted { color: #5b6472; }
+
+.main-nav { display: flex; gap: .25rem; margin-right: auto; margin-left: 1.5rem; }
+.nav-item { padding: .45rem .9rem; border: 0; border-radius: 8px; background: transparent; font: inherit; font-weight: 600; color: #5b6472; cursor: pointer; }
+.nav-item:hover { background: #eef1f6; }
+.nav-item.active { background: #e3ebff; color: #1d4ed8; }
+.planned-integrations { margin: 2rem 0; }
+.planned-integrations .muted { color: #5b6472; }
