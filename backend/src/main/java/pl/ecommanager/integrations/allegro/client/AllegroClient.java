@@ -3,10 +3,13 @@ package pl.ecommanager.integrations.allegro.client;
 import pl.ecommanager.integrations.allegro.config.AllegroProperties;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriComponentsBuilder;
 
 public class AllegroClient {
     public static final String AUTH_URL = "https://allegro.pl.allegrosandbox.pl/auth/oauth";
@@ -44,6 +47,18 @@ public class AllegroClient {
                 .retrieve().body(Account.class);
     }
 
+    /** Odczyt GET z API Allegro; zwraca także odpowiedzi błędów (np. 403), bez rzucania wyjątku. */
+    public Probe get(String accessToken, String path, Map<String, String> query) {
+        var uri = UriComponentsBuilder.fromUriString(API_URL + path);
+        query.forEach(uri::queryParam);
+        return client.get().uri(uri.build().encode().toUri())
+                .header(HttpHeaders.USER_AGENT, properties.userAgent())
+                .header(HttpHeaders.ACCEPT, "application/vnd.allegro.public.v1+json")
+                .headers(headers -> headers.setBearerAuth(accessToken))
+                .exchange((request, response) -> new Probe(response.getStatusCode().value(),
+                        new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
     private TokenResponse token(LinkedMultiValueMap<String, String> form) {
         TokenResponse response = client.post().uri(AUTH_URL + "/token")
                 .header(HttpHeaders.USER_AGENT, properties.userAgent())
@@ -68,5 +83,8 @@ public class AllegroClient {
     }
 
     public record Account(String id, String login) {
+    }
+
+    public record Probe(int status, String body) {
     }
 }
