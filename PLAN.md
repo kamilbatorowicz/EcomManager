@@ -42,7 +42,8 @@ Założenia: oferty własne zakładasz ręcznie na koncie Allegro Sandbox. Syste
 - [~] Endpoint symulacji zdarzeń `/api/dev/mock-supplier/{id}` (zmiana ceny, stan 0, usunięcie, 429, reset)
 - [ ] REST CRUD: produkty
 - [~] REST: oferty źródłowe (dodanie linkiem, lista, szczegóły, historia obserwacji, odświeżenie) `/api/supplier-offers`
-- [ ] REST: powiązania z ofertami sprzedażowymi
+- [~] Odczyt własnych ofert z Allegro Sandbox (`AllegroSalesChannel`, `GET /api/sales-channels/allegro/offers`) i lista w panelu
+- [~] REST i panel: powiązania ofert (`/api/sales-offers`: wiązanie, lista, rozłączenie)
 - [~] Parsowanie URL Allegro na identyfikator oferty (w atrapie)
 - [ ] Walidacja domen i przekierowań, blokada adresów lokalnych i prywatnych
 - [~] Obsługa błędnych linków, nieobsługiwanych platform i niedostępnych ofert
