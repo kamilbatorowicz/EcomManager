@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PlatformLogo from './PlatformLogo.jsx'
 
 const messages = {
   connected: 'Konto Allegro Sandbox zostało połączone.',
@@ -90,30 +91,31 @@ function AllegroConnectionCard({ role, title }) {
   const connected = connection?.state === 'CONNECTED' || connection?.state === 'REFRESH_ERROR'
 
   return (
-    <section className="integration-section" aria-labelledby={`allegro-title-${role}`}>
-      <h2 id={`allegro-title-${role}`}>{title}</h2>
-      <div className="integration-card">
-        <div className="integration-details" aria-live="polite">
-          {loading && <p>Sprawdzanie połączenia z Allegro…</p>}
-          {connected && <p className="integration-account">Połączono z kontem <strong>{connection.login}</strong></p>}
-          {connection && states[connection.state] && <p>{states[connection.state]}</p>}
-          {notice && <p role="status">{notice}</p>}
-          {error && <p className="message-error" role="alert">{error}</p>}
-        </div>
-        <button className="button" onClick={connect}
-          disabled={loading || connecting || !connection || connection.state === 'NOT_CONFIGURED'}>
-          {connecting ? 'Przekierowywanie…' : connected ? 'Połącz ponownie' : role === 'SUPPLIER' ? 'Połącz konto dostawcy' : 'Połącz z Allegro Sandbox'}
-        </button>
+    <div className="integration-row">
+      <div className="integration-details" aria-live="polite">
+        <h3 className="integration-row-title">{title}</h3>
+        {loading && <p>Sprawdzanie połączenia z Allegro…</p>}
+        {connected && <p className="integration-account">Połączono z kontem <strong>{connection.login}</strong></p>}
+        {connection && states[connection.state] && <p>{states[connection.state]}</p>}
+        {notice && <p role="status">{notice}</p>}
+        {error && <p className="message-error" role="alert">{error}</p>}
       </div>
-    </section>
+      <button className="button" onClick={connect}
+        disabled={loading || connecting || !connection || connection.state === 'NOT_CONFIGURED'}>
+        {connecting ? 'Przekierowywanie…' : connected ? 'Połącz ponownie' : role === 'SUPPLIER' ? 'Połącz konto dostawcy' : 'Połącz z Allegro Sandbox'}
+      </button>
+    </div>
   )
 }
 
-export default function AllegroIntegration() {
+export default function AllegroIntegration({ platform = { key: 'allegro', name: 'Allegro' } }) {
   return (
-    <>
-      <AllegroConnectionCard role="SALES" title="Allegro Sandbox: konto sprzedażowe" />
-      <AllegroConnectionCard role="SUPPLIER" title="Allegro Sandbox: konto dostawcy" />
-    </>
+    <section className="integration-section" aria-label={platform.name}>
+      <div className="integration-card platform-card">
+        <div className="platform-card-header"><PlatformLogo platform={platform} /></div>
+        <AllegroConnectionCard role="SALES" title="Konto sprzedażowe (Sandbox)" />
+        <AllegroConnectionCard role="SUPPLIER" title="Konto dostawcy (Sandbox)" />
+      </div>
+    </section>
   )
 }

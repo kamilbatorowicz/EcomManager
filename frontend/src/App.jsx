@@ -1,24 +1,24 @@
 import { useEffect, useState } from 'react'
-import AllegroIntegration from './AllegroIntegration.jsx'
+import Integrations from './Integrations.jsx'
 import SupplierOffers from './SupplierOffers.jsx'
-
-const modules = [
-  ['01', 'Produkty i źródła', 'Powiązania produktów dostawców z Twoimi ofertami.'],
-  ['02', 'Reguły cenowe', 'Marże, prowizje i bezpieczna cena minimalna.'],
-  ['03', 'Synchronizacja', 'Cykliczne sprawdzanie zmian i aktualizacja ofert.'],
-  ['04', 'Zapasy i zestawy', 'Dostępność składników i prognozowanie zapasów.'],
-]
+import ChannelOffers from './ChannelOffers.jsx'
+import BrandMark from './BrandMark.jsx'
+import PlatformLogo from './PlatformLogo.jsx'
+import { platforms } from './platforms.js'
 
 const views = [
+  ['start', 'Start'],
   ['integracje', 'Integracje'],
   ['produkty', 'Produkty'],
 ]
+
+const validViews = views.map(([key]) => key)
 
 function initialView() {
   // Powrót z autoryzacji Allegro (?allegro=...) otwiera Integracje.
   if (new URL(window.location.href).searchParams.has('allegro')) return 'integracje'
   const hash = window.location.hash.replace('#', '')
-  return views.some(([key]) => key === hash) ? hash : 'produkty'
+  return validViews.includes(hash) ? hash : 'start'
 }
 
 export default function App() {
@@ -27,7 +27,8 @@ export default function App() {
   useEffect(() => {
     const onHashChange = () => {
       const hash = window.location.hash.replace('#', '')
-      if (views.some(([key]) => key === hash)) setView(hash)
+      if (validViews.includes(hash)) setView(hash)
+      else if (!hash) setView('start')
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
@@ -41,8 +42,9 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="site-header">
-        <a className="brand" href="/" aria-label="EcomManager — strona główna">
-          <span className="brand-mark" aria-hidden="true">E</span>
+        <a className="brand" href="#start" aria-label="EcomManager — strona główna"
+          onClick={(event) => { event.preventDefault(); open('start') }}>
+          <BrandMark />
           EcomManager
         </a>
         <nav className="main-nav" aria-label="Główne menu">
@@ -54,40 +56,29 @@ export default function App() {
         <span className="badge">Środowisko deweloperskie</span>
       </header>
       <main>
-        <section className="hero" aria-labelledby="page-title">
-          <p className="eyebrow">Twoje centrum sprzedaży</p>
-          <h1 id="page-title">Wiele kanałów.<br />Jedno miejsce zarządzania.</h1>
-          <p className="intro">Połącz źródła produktów ze swoimi ofertami. Tutaj powstanie panel automatyzacji cen, dostępności i synchronizacji.</p>
-        </section>
-        {view === 'integracje' && (
-          <>
-            <AllegroIntegration />
-            <section className="planned-integrations" aria-labelledby="planned-title">
-              <div className="section-heading">
-                <h2 id="planned-title">Kolejne integracje</h2>
-                <p>Planowane</p>
-              </div>
-              <p className="muted">eBay (źródło), Shopify (kanał sprzedaży).</p>
-            </section>
-          </>
+        {view === 'start' && (
+          <section className="hero" aria-labelledby="page-title">
+            <div className="hero-text">
+              <p className="eyebrow">Twoje centrum sprzedaży</p>
+              <h1 id="page-title">Wiele kanałów.<br />Jedno miejsce zarządzania.</h1>
+              <p className="intro">Połącz źródła produktów ze swoimi ofertami. Tutaj powstanie panel automatyzacji cen, dostępności i synchronizacji.</p>
+            </div>
+            <ul className="hero-platforms" aria-label="Obsługiwane platformy">
+              {platforms.map((p) => (
+                <li key={p.key} className="hero-platform">
+                  <PlatformLogo platform={p} height={38} />
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
-        {view === 'produkty' && <SupplierOffers />}
-        <section className="modules" aria-labelledby="modules-title">
-          <div className="section-heading">
-            <h2 id="modules-title">Planowane moduły</h2>
-            <p>Podstawa gotowa do dalszej rozbudowy</p>
+        {view === 'integracje' && <Integrations />}
+        {view === 'produkty' && (
+          <div className="page">
+            <SupplierOffers />
+            <ChannelOffers />
           </div>
-          <div className="module-grid">
-            {modules.map(([number, title, description]) => (
-              <article className="module-card" key={number}>
-                <span className="module-number">{number}</span>
-                <h3>{title}</h3>
-                <p>{description}</p>
-                <span className="module-label">W planach</span>
-              </article>
-            ))}
-          </div>
-        </section>
+        )}
       </main>
       <footer> EcomManager · Projekt inżynierski</footer>
     </div>

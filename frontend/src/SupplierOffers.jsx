@@ -54,15 +54,17 @@ export default function SupplierOffers() {
 
 
   return (
-    <section className="supplier-offers" aria-labelledby="supplier-title">
+    <section className="panel" aria-labelledby="supplier-title">
       <div className="section-heading">
-        <h2 id="supplier-title">Oferty źródłowe</h2>
-        <p>Wklej link do oferty dostawcy, aby ją dodać</p>
+        <div>
+          <h2 id="supplier-title">Oferty źródłowe</h2>
+          <p className="muted">Wklej link do oferty dostawcy, aby ją dodać</p>
+        </div>
       </div>
       <form className="supplier-form" onSubmit={add}>
         <input type="url" required value={url} onChange={(e) => setUrl(e.target.value)}
           placeholder="https://allegro.pl/oferta/nazwa-oferty-1234567890" aria-label="Adres oferty" />
-        <button type="submit">Dodaj ofertę</button>
+        <button type="submit" className="btn btn-primary">Dodaj ofertę</button>
       </form>
       {notice && <p className="notice" role="status">{notice}</p>}
       {error && <p className="notice error" role="alert">{error}</p>}
@@ -83,9 +85,9 @@ export default function SupplierOffers() {
                   <td>{offer.latest?.quantity ?? '—'}</td>
                   <td>{offer.latest?.handlingTimeDays != null ? `${offer.latest.handlingTimeDays} dni rob.` : '—'}</td>
                   <td>{offer.status}</td>
-                  <td className="actions">
-                    <button type="button" onClick={() => run(() => call(`/api/supplier-offers/${offer.id}/refresh`, { method: 'POST' }), (r) => outcomes[r.outcome])}>Odśwież</button>
-                  </td>
+                  <td><div className="actions">
+                    <button type="button" className="btn" onClick={() => run(() => call(`/api/supplier-offers/${offer.id}/refresh`, { method: 'POST' }), (r) => outcomes[r.outcome])}>Odśwież</button>
+                  </div></td>
                 </tr>
               ))}
             </tbody>
