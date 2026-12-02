@@ -14,4 +14,8 @@ public interface SalesOfferRepository extends JpaRepository<SalesOffer, Long> {
     @Override
     @EntityGraph(attributePaths = "supplierOffer")
     List<SalesOffer> findAll();
+
+    @Override
+    @EntityGraph(attributePaths = "supplierOffer")
+    Optional<SalesOffer> findById(Long id);
 }

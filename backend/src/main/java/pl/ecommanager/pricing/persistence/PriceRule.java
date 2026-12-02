@@ -29,24 +29,20 @@ public class PriceRule {
     @JoinColumn(name = "sales_offer_id", nullable = false, unique = true)
     private SalesOffer salesOffer;
 
-    @Column(nullable = false)
-    private BigDecimal additionalCosts = BigDecimal.ZERO;
+    // Pola puste oznaczają: użyj wartości domyślnej z PriceDefaults.
+    private BigDecimal additionalCosts;
 
-    @Column(nullable = false)
     private BigDecimal marginRate;
 
-    @Column(nullable = false)
     private BigDecimal commissionRate;
 
     private BigDecimal floorPrice;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private Rounding rounding = Rounding.NONE;
+    private Rounding rounding;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private PriceBasis priceBasis = PriceBasis.GROSS;
+    private PriceBasis priceBasis;
 
     @Column(nullable = false)
     private boolean enabled = true;

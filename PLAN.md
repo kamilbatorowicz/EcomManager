@@ -54,17 +54,19 @@ Założenia: oferty własne zakładasz ręcznie na koncie Allegro Sandbox. Syste
 
 ## Tydzień 2: logika cen
 
-- [ ] Kalkulator `cena = K / (1 - p - m)` na `BigDecimal` (koszt zakupu, koszty dodatkowe, marża, prowizja)
-- [ ] Walidacja `p + m < 1` i spójnej podstawy netto/brutto
-- [ ] Cena minimalna (Floor Price)
-- [ ] Zaokrąglenie `,99` i ponowna kontrola ceny minimalnej i opłacalności po zaokrągleniu
+- [~] Kalkulator `cena = K / (1 - p - m)` na `BigDecimal` (koszt zakupu, koszty dodatkowe, marża, prowizja); zaokrąglenia zawsze w górę; netto/brutto tylko jako etykieta, bez przeliczania VAT
+- [~] Walidacja `p + m < 1` i spójnej podstawy netto/brutto
+- [~] Cena minimalna (Floor Price)
+- [~] Zaokrąglenie `,99` i ponowna kontrola ceny minimalnej i opłacalności po zaokrągleniu
 - [ ] Klient NBP (kursy walut)
 - [ ] Zapis użytego kursu przy wyliczeniu (nowa tabela / pole w historii cen)
 - [ ] Wstrzymanie przy braku albo starym kursie
-- [ ] Podgląd składników wyliczenia (rozbicie ceny)
+- [~] Podgląd składników wyliczenia (rozbicie ceny)
 - [ ] Historia cen
-- [ ] REST: podgląd wyliczenia dla reguły
-- [ ] Testy jednostkowe i graniczne (zerowe koszty, wysokie prowizje, zaokrąglenia, brak kursu)
+- [~] REST: podgląd wyliczenia dla reguły
+- [~] Testy jednostkowe i graniczne (zerowe koszty, wysokie prowizje, zaokrąglenia); brak kursu dojdzie z klientem NBP
+- [~] Ustawienia cen: globalne wartości domyślne (`/api/price-defaults`, migracja V5) i nadpisania per powiązanie (`/api/sales-offers/{id}/price-rule`; puste pole = wartość domyślna), lista cen (`/api/price-rules`)
+- [~] Widok „Ceny” w panelu: ustawienia domyślne, tabela z wyszukiwaniem i stronicowaniem, edycja w oknie dialogowym z podglądem wyliczenia (bez wysyłki do Allegro)
 
 ## Tydzień 3: powiązanie i zapis na Allegro
 

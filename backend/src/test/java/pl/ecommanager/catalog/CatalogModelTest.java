@@ -103,14 +103,14 @@ class CatalogModelTest {
     }
 
     @Test
-    void storesPriceRuleWithDefaultsAndRejectsRatesSummingToOneOrMore() {
+    void storesPriceRuleOverridesAndRejectsRatesSummingToOneOrMore() {
         Product product = product();
         SalesOffer sales = salesOffer(product, null, "9000000002");
 
         PriceRule saved = priceRules.saveAndFlush(rule(sales, "0.150000", "0.100000"));
         assertThat(priceRules.findBySalesOfferId(sales.getId())).get().extracting(PriceRule::getId)
                 .isEqualTo(saved.getId());
-        assertThat(saved.getAdditionalCosts()).isEqualByComparingTo("0");
+        assertThat(saved.getAdditionalCosts()).isNull();
         assertThat(saved.isEnabled()).isTrue();
 
         SalesOffer other = salesOffer(product, null, "9000000003");

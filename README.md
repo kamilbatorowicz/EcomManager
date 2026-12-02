@@ -237,6 +237,9 @@ Ta wersja przechowuje dwa połączone konta Allegro Sandbox: konto sprzedażowe 
 | `GET /api/supplier-offers`, `GET /api/supplier-offers/{id}`, `GET .../{id}/observations` | Lista, szczegóły i historia obserwacji |
 | `POST /api/supplier-offers/{id}/refresh` | Odświeżenie danych (`CHANGED`, `UNCHANGED`, `UNAVAILABLE`) |
 | `GET/POST/DELETE /api/dev/mock-supplier/{id}` | Symulacja zdarzeń u dostawcy, np. `{"priceChangePercent":10,"quantity":0,"handlingTimeDays":5,"mode":"REMOVED"}` (tylko `SUPPLIER_MOCK=true`) |
+| `GET/PUT /api/price-defaults` | Globalne ustawienia ceny (marża i prowizja w procentach) |
+| `GET/PUT/DELETE /api/sales-offers/{id}/price-rule`, `POST .../preview` | Nadpisania dla powiązania (puste pole = ustawienie domyślne), podgląd wyliczenia |
+| `GET /api/price-rules` | Lista powiązań z wyliczoną ceną |
 
 Flaga `SUPPLIER_MOCK=true` włącza atrapę dostawcy: link w formacie Allegro (np. `https://allegro.pl/oferta/cokolwiek-1234567890`) tworzy symulowaną ofertę (`ALLEGRO_SIMULATED`) z danymi wyliczonymi z ID. Dane nie pochodzą z Allegro. Wyłącz ją w środowiskach produkcyjnych.
 | `GET /api/integrations/allegro/callback` | Odbiór odpowiedzi i powrót do panelu |
