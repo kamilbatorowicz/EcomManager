@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import Integrations from './Integrations.jsx'
-import SupplierOffers from './SupplierOffers.jsx'
-import ChannelOffers from './ChannelOffers.jsx'
+import Products from './Products.jsx'
 import BrandMark from './BrandMark.jsx'
 import PlatformLogo from './PlatformLogo.jsx'
 import { platforms } from './platforms.js'
@@ -73,12 +72,7 @@ export default function App() {
           </section>
         )}
         {view === 'integracje' && <Integrations />}
-        {view === 'produkty' && (
-          <div className="page">
-            <SupplierOffers />
-            <ChannelOffers />
-          </div>
-        )}
+        {view === 'produkty' && <Products />}
       </main>
       <footer> EcomManager · Projekt inżynierski</footer>
     </div>

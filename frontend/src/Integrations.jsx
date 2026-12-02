@@ -6,8 +6,8 @@ import { platforms } from './platforms.js'
 function PlannedPlatform({ platform }) {
   return (
     <section className="integration-section" aria-label={platform.name}>
-      <div className="integration-card platform-card">
-        <div className="platform-card-header"><PlatformLogo platform={platform} /></div>
+      <div className="integration-card platform-card platform-card-planned">
+        <PlatformLogo platform={platform} height={30} />
         <p className="muted">{platform.hint}. Integracja jest planowana, połączenie pojawi się tutaj.</p>
       </div>
     </section>
