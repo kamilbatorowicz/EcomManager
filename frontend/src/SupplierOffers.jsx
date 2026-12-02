@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import StatusChip from './StatusChip.jsx'
+import { money } from './format.js'
 
 const outcomes = {
   CHANGED: 'Wykryto zmianę danych.',
@@ -19,7 +21,7 @@ const json = (body) => ({
   body: JSON.stringify(body),
 })
 
-export default function SupplierOffers() {
+export default function SupplierOffers({ onChange }) {
   const [offers, setOffers] = useState([])
   const [url, setUrl] = useState('')
   const [notice, setNotice] = useState('')
@@ -42,6 +44,7 @@ export default function SupplierOffers() {
       const result = await action()
       setNotice(typeof message === 'function' ? message(result) : message)
       await load()
+      onChange?.()
     } catch (e) {
       setError(e.message)
     }
@@ -57,7 +60,7 @@ export default function SupplierOffers() {
     <section className="panel" aria-labelledby="supplier-title">
       <div className="section-heading">
         <div>
-          <h2 id="supplier-title">Oferty źródłowe</h2>
+          <h2 id="supplier-title" className="sr-only">Oferty źródłowe</h2>
           <p className="muted">Wklej link do oferty dostawcy, aby ją dodać</p>
         </div>
       </div>
@@ -72,7 +75,7 @@ export default function SupplierOffers() {
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Oferta</th><th>Cena</th><th>Stan</th><th>Czas dostawy</th><th>Status</th><th>Akcje</th></tr>
+              <tr><th>Oferta</th><th className="num">Cena</th><th className="num">Stan</th><th>Czas dostawy</th><th>Status</th><th>Akcje</th></tr>
             </thead>
             <tbody>
               {offers.map((offer) => (
@@ -81,10 +84,10 @@ export default function SupplierOffers() {
                     {offer.title}
                     {offer.simulated && <span className="badge sim">symulacja</span>}
                   </td>
-                  <td>{offer.latest?.price != null ? `${offer.latest.price} ${offer.currency ?? ''}` : '—'}</td>
-                  <td>{offer.latest?.quantity ?? '—'}</td>
+                  <td className="num">{money(offer.latest?.price, offer.currency)}</td>
+                  <td className="num">{offer.latest?.quantity ?? '—'}</td>
                   <td>{offer.latest?.handlingTimeDays != null ? `${offer.latest.handlingTimeDays} dni rob.` : '—'}</td>
-                  <td>{offer.status}</td>
+                  <td><StatusChip status={offer.status} /></td>
                   <td><div className="actions">
                     <button type="button" className="btn" onClick={() => run(() => call(`/api/supplier-offers/${offer.id}/refresh`, { method: 'POST' }), (r) => outcomes[r.outcome])}>Odśwież</button>
                   </div></td>

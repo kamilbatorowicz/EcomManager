@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react'
+import { PlatformFilter, PlatformTag } from './PlatformFilter.jsx'
+import { platforms } from './platforms.js'
+import StatusChip from './StatusChip.jsx'
+import { money } from './format.js'
 
 async function call(path, options) {
   const response = await fetch(path, options)
@@ -8,12 +12,13 @@ async function call(path, options) {
   return data
 }
 
-export default function ChannelOffers() {
+export default function ChannelOffers({ onChange }) {
   const [offers, setOffers] = useState(null)
   const [links, setLinks] = useState([])
   const [suppliers, setSuppliers] = useState([])
   const [choice, setChoice] = useState({})
   const [loading, setLoading] = useState(false)
+  const [platform, setPlatform] = useState('all')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -43,6 +48,7 @@ export default function ChannelOffers() {
       await action()
       setNotice(message)
       await load()
+      onChange?.()
     } catch (e) {
       setError(e.message)
     }
@@ -59,32 +65,40 @@ export default function ChannelOffers() {
 
   const unlink = (id) => act(() => call(`/api/sales-offers/${id}`, { method: 'DELETE' }), 'Powiązanie zostało usunięte.')
 
+  // Ta lista pochodzi z konta Allegro; kolejne platformy dołożą swoje oferty tutaj.
+  const allegro = platforms.find((p) => p.key === 'allegro')
+  const shown = (offers ?? []).filter(() => platform === 'all' || platform === 'allegro')
+
   return (
     <section className="panel" aria-labelledby="channel-title">
       <div className="section-heading">
         <div>
-          <h2 id="channel-title">Moje oferty (Allegro Sandbox)</h2>
+          <h2 id="channel-title" className="sr-only">Moje oferty</h2>
           <p className="muted">Powiąż swoją ofertę z ofertą źródłową</p>
         </div>
         <button type="button" className="btn" onClick={load} disabled={loading}>{loading ? 'Odświeżanie…' : 'Odśwież'}</button>
       </div>
+      <PlatformFilter value={platform} onChange={setPlatform} />
       {notice && <p className="notice" role="status">{notice}</p>}
       {error && <p className="notice error" role="alert">{error}</p>}
       {loading && !offers && <p className="muted">Pobieranie ofert…</p>}
-      {offers && (offers.length === 0 ? <p className="muted">Konto nie ma jeszcze żadnych ofert.</p> : (
+      {offers && (shown.length === 0 ? <p className="muted">Brak ofert na tej platformie.</p> : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Oferta</th><th>ID</th><th>Cena</th><th>Stan</th><th>Status</th><th>Powiązanie</th></tr></thead>
+            <thead><tr><th>Oferta</th><th>ID</th><th className="num">Cena</th><th className="num">Stan</th><th>Status</th><th>Powiązanie</th></tr></thead>
             <tbody>
-              {offers.map((o) => {
+              {shown.map((o) => {
                 const linked = links.find((l) => l.externalId === o.externalId)
                 return (
                   <tr key={o.externalId}>
-                    <td>{o.title}</td>
-                    <td>{o.externalId}</td>
-                    <td>{o.price != null ? `${o.price} ${o.currency ?? ''}` : '—'}</td>
-                    <td>{o.quantity ?? '—'}</td>
-                    <td>{o.status ?? '—'}</td>
+                    <td>
+                      <div className="cell-title">{o.title}</div>
+                      <PlatformTag platform={allegro} />
+                    </td>
+                    <td className="mono">{o.externalId}</td>
+                    <td className="num">{money(o.price, o.currency)}</td>
+                    <td className="num">{o.quantity ?? '—'}</td>
+                    <td><StatusChip status={o.status} /></td>
                     <td><div className="actions">
                       {linked ? (
                         <>
