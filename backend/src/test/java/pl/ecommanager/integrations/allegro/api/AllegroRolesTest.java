@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -140,5 +141,33 @@ class AllegroRolesTest {
 
     private AllegroClient.TokenResponse tokens(String access, String refresh) {
         return new AllegroClient.TokenResponse(access, refresh, 3600);
+    }
+
+    @Test
+    void disconnectClearsOnlyTheChosenAccount() throws Exception {
+        save(AllegroRole.SALES, "bator", "sales-access", "sales-refresh", 3600);
+        save(AllegroRole.SUPPLIER, "dostawca", "sup-access", "sup-refresh", 3600);
+
+        mvc.perform(delete("/api/integrations/allegro/connection").param("role", "SALES")
+                .header("Origin", "http://localhost:5173"))
+                .andExpect(status().isNoContent());
+
+        AllegroConnection sales = repository.findById(AllegroRole.SALES.connectionId()).orElseThrow();
+        AllegroConnection supplier = repository.findById(AllegroRole.SUPPLIER.connectionId()).orElseThrow();
+        assertThat(sales.getLogin()).isNull();
+        assertThat(sales.getAccessToken()).isNull();
+        assertThat(sales.getRefreshToken()).isNull();
+        assertThat(supplier.getLogin()).isEqualTo("dostawca");
+        assertThat(cipher.decrypt(supplier.getAccessToken())).isEqualTo("sup-access");
+    }
+
+    @Test
+    void disconnectRejectsForeignOrigin() throws Exception {
+        save(AllegroRole.SALES, "bator", "sales-access", "sales-refresh", 3600);
+
+        mvc.perform(delete("/api/integrations/allegro/connection").header("Origin", "https://other.example"))
+                .andExpect(status().isForbidden());
+
+        assertThat(repository.findById(AllegroRole.SALES.connectionId()).orElseThrow().getLogin()).isEqualTo("bator");
     }
 }

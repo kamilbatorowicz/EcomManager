@@ -29,6 +29,8 @@ function AllegroConnectionCard({ role, title }) {
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [disconnecting, setDisconnecting] = useState(false)
   const [notice] = useState(() => {
     const url = new URL(window.location.href)
     const noticeRole = url.searchParams.get('role') || 'SALES'
@@ -89,6 +91,22 @@ function AllegroConnectionCard({ role, title }) {
   }
 
   const connected = connection?.state === 'CONNECTED' || connection?.state === 'REFRESH_ERROR'
+  const hasAccount = Boolean(connection?.login) && connection?.state !== 'NOT_CONFIGURED'
+
+  async function disconnect() {
+    setDisconnecting(true)
+    setError('')
+    try {
+      const response = await fetch(`/api/integrations/allegro/connection?role=${role}`, { method: 'DELETE' })
+      if (!response.ok) throw new Error()
+      setConfirming(false)
+      setConnection({ state: 'DISCONNECTED', login: null, expiresAt: null })
+    } catch {
+      setError('Nie udało się rozłączyć konta. Spróbuj ponownie.')
+    } finally {
+      setDisconnecting(false)
+    }
+  }
 
   return (
     <div className="integration-row">
@@ -100,10 +118,28 @@ function AllegroConnectionCard({ role, title }) {
         {notice && <p role="status">{notice}</p>}
         {error && <p className="message-error" role="alert">{error}</p>}
       </div>
-      <button className="button" onClick={connect}
-        disabled={loading || connecting || !connection || connection.state === 'NOT_CONFIGURED'}>
-        {connecting ? 'Przekierowywanie…' : connected ? 'Połącz ponownie' : role === 'SUPPLIER' ? 'Połącz konto dostawcy' : 'Połącz z Allegro Sandbox'}
-      </button>
+      <div className="integration-actions">
+        <button className="button" onClick={connect}
+          disabled={loading || connecting || !connection || connection.state === 'NOT_CONFIGURED'}>
+          {connecting ? 'Przekierowywanie…' : connected ? 'Połącz ponownie' : role === 'SUPPLIER' ? 'Połącz konto dostawcy' : 'Połącz z Allegro Sandbox'}
+        </button>
+        {hasAccount && !confirming && (
+          <button type="button" className="button button-quiet" onClick={() => setConfirming(true)} disabled={disconnecting}>
+            Rozłącz konto
+          </button>
+        )}
+        {hasAccount && confirming && (
+          <span className="confirm-group" role="group" aria-label="Potwierdzenie rozłączenia">
+            <span className="muted">Usunąć zapisane połączenie?</span>
+            <button type="button" className="button button-danger" onClick={disconnect} disabled={disconnecting}>
+              {disconnecting ? 'Rozłączanie…' : 'Tak, rozłącz'}
+            </button>
+            <button type="button" className="button button-quiet" onClick={() => setConfirming(false)} disabled={disconnecting}>
+              Anuluj
+            </button>
+          </span>
+        )}
+      </div>
     </div>
   )
 }

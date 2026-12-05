@@ -255,3 +255,13 @@
   .sub-tab { font-size: .92rem; }
   .platform-card-planned .platform-logo { flex: 0 0 auto; width: auto; }
 }
+
+/* ---- Rozłączanie konta Allegro ---- */
+.integration-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; flex-shrink: 0; }
+.confirm-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .9rem; }
+.button-quiet { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+.button-quiet:hover:not(:disabled) { background: #f1f5f1; color: #17332a; }
+.button-danger { background: #9b2c2c; }
+.button-danger:hover:not(:disabled) { background: #7c2222; }
+.button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 560px) { .integration-actions { justify-content: flex-start; } }

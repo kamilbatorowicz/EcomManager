@@ -19,6 +19,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -72,6 +73,15 @@ class AllegroController {
                 .queryParam("code_challenge", challenge)
                 .build().encode().toUriString();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("url", url));
+    }
+
+    @DeleteMapping("/connection")
+    ResponseEntity<?> disconnect(HttpServletRequest request, @RequestParam(defaultValue = "SALES") AllegroRole role) {
+        if (!properties.frontendUri().equals(request.getHeader(HttpHeaders.ORIGIN))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("message", "Nieprawidłowe źródło żądania."));
+        }
+        service.disconnect(role);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     @GetMapping("/callback")

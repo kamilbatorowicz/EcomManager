@@ -81,6 +81,18 @@ public class AllegroService {
         saveTokens(connection, tokens);
     }
 
+    /** Usuwa zapisane konto i tokeny danej roli. Nie unieważnia tokenów po stronie Allegro. */
+    @Transactional
+    public void disconnect(AllegroRole role) {
+        AllegroConnection connection = repository.lockConnection(role.connectionId());
+        connection.setAccountId(null);
+        connection.setLogin(null);
+        connection.setAccessToken(null);
+        connection.setRefreshToken(null);
+        connection.setExpiresAt(null);
+        connection.setLastError(null);
+    }
+
     @Scheduled(fixedDelayString = "${allegro.refresh-delay-ms:60000}", initialDelayString = "${allegro.refresh-delay-ms:60000}")
     @Transactional
     public void refreshExpiringToken() {
