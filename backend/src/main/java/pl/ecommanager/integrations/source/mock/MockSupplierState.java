@@ -14,8 +14,8 @@ public class MockSupplierState {
         NORMAL, REMOVED, RATE_LIMITED
     }
 
-    public record Override(BigDecimal price, Integer quantity, Integer handlingTimeDays, Mode mode) {
-        static final Override NONE = new Override(null, null, null, Mode.NORMAL);
+    public record Override(BigDecimal price, Integer quantity, Integer handlingTimeDays, Mode mode, String currency) {
+        static final Override NONE = new Override(null, null, null, Mode.NORMAL, null);
     }
 
     private final Map<String, Override> overrides = new ConcurrentHashMap<>();
@@ -25,11 +25,16 @@ public class MockSupplierState {
     }
 
     public Override update(String externalId, BigDecimal price, Integer quantity, Integer handlingTimeDays, Mode mode) {
+        return update(externalId, price, quantity, handlingTimeDays, mode, null);
+    }
+
+    public Override update(String externalId, BigDecimal price, Integer quantity, Integer handlingTimeDays, Mode mode,
+            String currency) {
         return overrides.compute(externalId, (key, current) -> {
             Override base = current == null ? Override.NONE : current;
             return new Override(price != null ? price : base.price(), quantity != null ? quantity : base.quantity(),
                     handlingTimeDays != null ? handlingTimeDays : base.handlingTimeDays(),
-                    mode != null ? mode : base.mode());
+                    mode != null ? mode : base.mode(), currency != null ? currency : base.currency());
         });
     }
 

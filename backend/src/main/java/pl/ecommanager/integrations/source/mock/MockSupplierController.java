@@ -31,7 +31,7 @@ class MockSupplierController {
 
     /** price: nowa cena; priceChangePercent: zmiana względem bieżącej ceny (np. 10 lub -20). */
     record Simulation(BigDecimal price, BigDecimal priceChangePercent, Integer quantity,
-            Integer handlingTimeDays, MockSupplierState.Mode mode) {
+            Integer handlingTimeDays, MockSupplierState.Mode mode, String currency) {
     }
 
     @GetMapping("/{externalId}")
@@ -61,7 +61,11 @@ class MockSupplierController {
         if (request.handlingTimeDays() != null && request.handlingTimeDays() < 0) {
             return ResponseEntity.badRequest().body(Map.of("message", "Czas realizacji nie może być ujemny."));
         }
-        state.update(externalId, price, request.quantity(), request.handlingTimeDays(), request.mode());
+        String currency = request.currency() == null ? null : request.currency().trim().toUpperCase();
+        if (currency != null && !currency.matches("[A-Z]{3}")) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Waluta musi mieć 3 litery, np. EUR."));
+        }
+        state.update(externalId, price, request.quantity(), request.handlingTimeDays(), request.mode(), currency);
         return ResponseEntity.ok(describe(externalId));
     }
 

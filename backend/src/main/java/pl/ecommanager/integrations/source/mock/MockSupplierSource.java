@@ -87,7 +87,7 @@ public class MockSupplierSource implements SupplierSource {
         BigDecimal price = override.price() != null ? override.price() : basePrice;
         int quantity = override.quantity() != null ? override.quantity() : baseQuantity;
         int handling = override.handlingTimeDays() != null ? override.handlingTimeDays() : baseHandling;
-        return new SourceOffer(title, price, "PLN", quantity > 0, quantity, ean, seller, handling);
+        return new SourceOffer(title, price, override.currency() != null ? override.currency() : "PLN", quantity > 0, quantity, ean, seller, handling);
     }
 
     static String ean13(String twelveDigits) {

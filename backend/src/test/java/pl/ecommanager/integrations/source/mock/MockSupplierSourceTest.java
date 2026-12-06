@@ -62,4 +62,13 @@ class MockSupplierSourceTest {
         state.reset("7782585809");
         assertTrue(source.fetch("7782585809").available());
     }
+
+    @Test
+    void simulatesForeignCurrency() {
+        assertEquals("PLN", source.fetch("7782585810").currency());
+        state.update("7782585810", null, null, null, null, "EUR");
+        assertEquals("EUR", source.fetch("7782585810").currency());
+        state.reset("7782585810");
+        assertEquals("PLN", source.fetch("7782585810").currency());
+    }
 }

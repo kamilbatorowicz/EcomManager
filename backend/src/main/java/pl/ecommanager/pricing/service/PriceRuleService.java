@@ -1,6 +1,8 @@
 package pl.ecommanager.pricing.service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
@@ -13,6 +15,7 @@ import pl.ecommanager.catalog.persistence.OfferObservationRepository;
 import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
+import pl.ecommanager.fx.service.FxService;
 import pl.ecommanager.pricing.model.PriceBasis;
 import pl.ecommanager.pricing.model.Rounding;
 import pl.ecommanager.pricing.persistence.PriceDefaults;
@@ -29,7 +32,11 @@ public class PriceRuleService {
     /** overrides jest null, gdy powiązanie używa samych ustawień domyślnych. */
     public record Overview(PriceSettings overrides, PriceSettings defaults, PriceSettings effective,
             PriceCalculation calculation, String calculationError, BigDecimal currentPrice,
-            Instant purchaseObservedAt) {
+            Instant purchaseObservedAt, FxInfo fx) {
+    }
+
+    /** Przeliczenie ceny dostawcy z obcej waluty na złote: kurs NBP, jego data i cena oryginalna. */
+    public record FxInfo(String currency, BigDecimal rate, LocalDate effectiveDate, BigDecimal originalPrice) {
     }
 
     /** Wyliczenie przykładowe dla ustawień globalnych; calculation jest null, gdy brakuje marży lub prowizji. */
@@ -39,7 +46,7 @@ public class PriceRuleService {
     /** Wiersz listy cen powiązań. */
     public record Row(Long salesOfferId, String channel, String externalId, String title, Long supplierOfferId, String supplierTitle,
             String currency, BigDecimal currentPrice, BigDecimal purchasePrice, PriceCalculation calculation,
-            boolean customized, String calculationError) {
+            boolean customized, String calculationError, FxInfo fx) {
     }
 
     private final PriceRuleRepository rules;
@@ -47,11 +54,13 @@ public class PriceRuleService {
     private final SalesOfferRepository salesOffers;
     private final OfferObservationRepository observations;
     private final PriceCalculator calculator;
+    private final FxService fx;
     private final TransactionTemplate tx;
 
     public PriceRuleService(PriceRuleRepository rules, PriceDefaultsRepository defaultsRepository,
             SalesOfferRepository salesOffers, OfferObservationRepository observations, PriceCalculator calculator,
-            TransactionTemplate tx) {
+            FxService fx, TransactionTemplate tx) {
+        this.fx = fx;
         this.rules = rules;
         this.defaultsRepository = defaultsRepository;
         this.salesOffers = salesOffers;
@@ -159,7 +168,7 @@ public class PriceRuleService {
                 return new Row(offer.getId(), offer.getChannel() == null ? null : offer.getChannel().name(), offer.getExternalId(), offer.getTitle(),
                         supplier == null ? null : supplier.getId(), supplier == null ? null : supplier.getTitle(),
                         offer.getCurrency(), offer.getLastPrice(), purchase, o.calculation(),
-                        overrides != null && overrides.hasAnyValue(), o.calculationError());
+                        overrides != null && overrides.hasAnyValue(), o.calculationError(), o.fx());
             }).toList();
         });
     }
@@ -171,26 +180,40 @@ public class PriceRuleService {
         BigDecimal current = offer.getLastPrice();
         if (effective.marginRate() == null || effective.commissionRate() == null) {
             return new Overview(overrides, defaults, effective, null,
-                    "Ustaw marżę i prowizję: globalnie albo dla tego produktu.", current, null);
+                    "Ustaw marżę i prowizję: globalnie albo dla tego produktu.", current, null, null);
         }
         OfferObservation purchase = latestPrice(offer);
         if (purchase == null) {
             return new Overview(overrides, defaults, effective, null,
-                    "Brak aktualnej ceny dostawcy. Odśwież ofertę źródłową.", current, null);
+                    "Brak aktualnej ceny dostawcy. Odśwież ofertę źródłową.", current, null, null);
         }
-        if (purchase.getCurrency() != null && !purchase.getCurrency().equals(offer.getCurrency())) {
-            return new Overview(overrides, defaults, effective, null, "Waluta dostawcy (" + purchase.getCurrency()
-                    + ") różni się od waluty oferty (" + offer.getCurrency()
-                    + "). Przeliczanie walut nie jest jeszcze dostępne.", current, purchase.getObservedAt());
+        BigDecimal purchasePrice = purchase.getPrice();
+        FxInfo conversion = null;
+        String from = purchase.getCurrency();
+        if (from != null && !from.equals(offer.getCurrency())) {
+            if (!"PLN".equals(offer.getCurrency())) {
+                return new Overview(overrides, defaults, effective, null, "Waluta dostawcy (" + from
+                        + ") różni się od waluty oferty (" + offer.getCurrency()
+                        + "). Przeliczamy tylko obce waluty na złote.", current, purchase.getObservedAt(), null);
+            }
+            try {
+                FxService.Quote quote = fx.quote(from);
+                conversion = new FxInfo(quote.currency(), quote.rate(), quote.effectiveDate(), purchase.getPrice());
+                purchasePrice = purchase.getPrice().multiply(quote.rate()).setScale(2, RoundingMode.HALF_UP);
+            } catch (IllegalStateException e) {
+                return new Overview(overrides, defaults, effective, null, e.getMessage(), current,
+                        purchase.getObservedAt(), null);
+            }
         }
         try {
-            PriceCalculation calculation = calculator.calculate(new PriceCalculator.Input(purchase.getPrice(),
+            PriceCalculation calculation = calculator.calculate(new PriceCalculator.Input(purchasePrice,
                     effective.additionalCosts(), effective.marginRate(), effective.commissionRate(),
                     effective.floorPrice(), effective.rounding(), effective.priceBasis()));
-            return new Overview(overrides, defaults, effective, calculation, null, current, purchase.getObservedAt());
+            return new Overview(overrides, defaults, effective, calculation, null, current,
+                    purchase.getObservedAt(), conversion);
         } catch (IllegalArgumentException e) {
             return new Overview(overrides, defaults, effective, null, e.getMessage(), current,
-                    purchase.getObservedAt());
+                    purchase.getObservedAt(), conversion);
         }
     }
 

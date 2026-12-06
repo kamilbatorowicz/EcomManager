@@ -44,12 +44,13 @@ class PriceRuleController {
     }
 
     record OverviewView(SettingsView rule, SettingsView defaults, SettingsView effective, PriceCalculation calculation,
-            String calculationError, BigDecimal currentPrice, Instant purchaseObservedAt) {
+            String calculationError, BigDecimal currentPrice, Instant purchaseObservedAt,
+            PriceRuleService.FxInfo fx) {
         static OverviewView of(Overview o) {
             return new OverviewView(o.overrides() != null && o.overrides().hasAnyValue()
                     ? SettingsView.of(o.overrides()) : null, SettingsView.of(o.defaults()),
                     SettingsView.of(o.effective()), o.calculation(), o.calculationError(), o.currentPrice(),
-                    o.purchaseObservedAt());
+                    o.purchaseObservedAt(), o.fx());
         }
     }
 
