@@ -58,11 +58,11 @@ Założenia: oferty własne zakładasz ręcznie na koncie Allegro Sandbox. Syste
 - [~] Walidacja `p + m < 1` i spójnej podstawy netto/brutto
 - [~] Cena minimalna (Floor Price)
 - [~] Zaokrąglenie `,99` i ponowna kontrola ceny minimalnej i opłacalności po zaokrągleniu
-- [ ] Klient NBP (kursy walut)
-- [ ] Zapis użytego kursu przy wyliczeniu (nowa tabela / pole w historii cen)
-- [ ] Wstrzymanie przy braku albo starym kursie
+- [~] Klient NBP (kursy walut): `fx/` (tabela A, `GET /api/fx-rates`, `POST /api/fx-rates/refresh`, odświeżanie co 6 h)
+- [~] Zapis użytego kursu przy wyliczeniu (tabela `fx_rate`; kurs i data widoczne w wyliczeniu)
+- [~] Wstrzymanie przy braku albo starym kursie (`fx.max-age-days`, domyślnie 4; brak wyliczenia = brak wysyłki)
 - [~] Podgląd składników wyliczenia (rozbicie ceny)
-- [ ] Historia cen
+- [~] Historia cen (przycisk „Historia” w „Ustawienia cen”: wykresy ceny dostawcy i wysłanej, oś czasu)
 - [~] REST: podgląd wyliczenia dla reguły
 - [~] Testy jednostkowe i graniczne (zerowe koszty, wysokie prowizje, zaokrąglenia); brak kursu dojdzie z klientem NBP
 - [~] Ustawienia cen: globalne wartości domyślne (`/api/price-defaults`, migracja V5) i nadpisania per powiązanie (`/api/sales-offers/{id}/price-rule`; puste pole = wartość domyślna), lista cen (`/api/price-rules`)
@@ -70,15 +70,15 @@ Założenia: oferty własne zakładasz ręcznie na koncie Allegro Sandbox. Syste
 
 ## Tydzień 3: powiązanie i zapis na Allegro
 
-- [ ] `SalesChannel` dla Allegro: pobranie listy własnych ofert
-- [ ] REST i logika powiązania własnej oferty z ofertą źródłową
-- [ ] Aktualizacja ceny własnej oferty przez API Allegro
-- [ ] Aktualizacja stanu własnej oferty przez API Allegro
-- [ ] Idempotentne ponowienia (bez podwójnych zmian)
-- [ ] Historia aktualizacji (cena i stan wysłane, wynik, błąd z odpowiedzi Allegro)
-- [ ] Wstrzymanie aktualizacji przy brakujących lub nieaktualnych danych
-- [ ] Reakcja na zniknięcie oferty źródłowej (stan zero albo wstrzymanie)
-- [ ] Testy z symulowanym API Allegro (`200`, `4xx`, `429`, timeout)
+- [~] `SalesChannel` dla Allegro: pobranie listy własnych ofert
+- [~] REST i logika powiązania własnej oferty z ofertą źródłową
+- [~] Aktualizacja ceny własnej oferty przez API Allegro (`POST /api/sales-offers/{id}/push-price`, przycisk w „Ustawienia cen”; do sprawdzenia na koncie sandbox)
+- [~] Aktualizacja stanu własnej oferty przez API Allegro (`POST /api/sales-offers/{id}/push-quantity`, przycisk „Zaktualizuj stan” w „Moje oferty”; do sprawdzenia na koncie sandbox)
+- [~] Idempotentne ponowienia (bez podwójnych zmian): do 3 prób przy 429, 502-504 i błędach połączenia; wysyłamy konkretną wartość, więc ponowienie jest bezpieczne
+- [~] Historia aktualizacji (cena: `price_push`, stan: `stock_push`; wynik i błąd z Allegro)
+- [~] Wstrzymanie aktualizacji przy brakujących lub nieaktualnych danych (`sync.max-observation-age`, domyślnie 6 h; licznik od ostatniego sprawdzenia oferty źródłowej)
+- [~] Reakcja na zniknięcie oferty źródłowej (stan zero przy wysyłce stanu)
+- [~] Testy z symulowanym API Allegro (`202`, `422`, `429`, timeout)
 - [ ] **Kamień milowy:** link źródła -> powiązanie -> cena i stan zaktualizowane na Allegro
 
 ## Tydzień 4: panel i synchronizacja w tle
@@ -88,16 +88,16 @@ Założenia: oferty własne zakładasz ręcznie na koncie Allegro Sandbox. Syste
 - [ ] Widok listy źródeł i dodanie źródła z URL
 - [ ] Podgląd pobranych danych oferty źródłowej
 - [ ] Wybór i powiązanie własnej oferty
-- [ ] Edycja reguły ceny z podglądem wyliczenia
-- [ ] Ręczna aktualizacja oferty
-- [ ] Historia cen i aktualizacji oraz widok błędów
+- [~] Edycja reguły ceny z podglądem wyliczenia
+- [~] Ręczna aktualizacja oferty (cena i stan)
+- [~] Historia cen i aktualizacji oraz widok błędów (okno „Historia”, lista przebiegów synchronizacji)
 
 ### Zadania w tle (`jobs`)
 
-- [ ] Cykliczne odświeżanie źródeł (`@Scheduled`)
-- [ ] Propagacja zmian ceny i dostępności na własne oferty
+- [~] Cykliczne odświeżanie źródeł (`@Scheduled`; `SyncService`, `/api/sync`, panel „Synchronizacja w tle”, domyślnie wyłączone)
+- [~] Propagacja zmian ceny i dostępności na własne oferty (tryb „wysyłaj automatycznie”, domyślnie wyłączony)
 - [ ] Limity zapytań osobno dla integracji
-- [ ] Obsługa `429` i timeoutów, ponowienia z rosnącym opóźnieniem
+- [~] Obsługa `429` i timeoutów, ponowienia z rosnącym opóźnieniem (wysyłka na Allegro; odczyt źródeł jeszcze nie)
 - [ ] Blokada przed równoległą synchronizacją tej samej oferty
 - [ ] Zapis `SyncExecution` (historia uruchomień i błędów)
 - [ ] Pomijanie zapisów bez zmiany wartości
