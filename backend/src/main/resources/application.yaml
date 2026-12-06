@@ -33,6 +33,23 @@ allegro:
 supplier:
   mock: ${SUPPLIER_MOCK:false}
 
+fx:
+  nbp-url: https://api.nbp.pl/api
+  currencies: EUR,USD,GBP,CZK
+  max-age-days: 4
+  refresh:
+    enabled: ${FX_REFRESH_ENABLED:true}
+    initial-delay-ms: 5000
+    delay-ms: 21600000
+
+sync:
+  enabled: ${SYNC_ENABLED:false}
+  auto-push: ${SYNC_AUTO_PUSH:false}
+  interval-minutes: ${SYNC_INTERVAL_MINUTES:30}
+  max-observation-age: PT6H
+  scheduler:
+    enabled: true
+
 management:
   endpoints:
     web:
