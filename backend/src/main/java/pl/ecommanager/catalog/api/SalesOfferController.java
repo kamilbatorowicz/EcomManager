@@ -1,6 +1,7 @@
 package pl.ecommanager.catalog.api;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,9 +16,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import pl.ecommanager.catalog.persistence.SalesOffer;
+import pl.ecommanager.catalog.persistence.StockPush;
 import pl.ecommanager.catalog.service.ChannelOfferNotFoundException;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
 import pl.ecommanager.catalog.service.SalesOfferService;
+import pl.ecommanager.catalog.service.StockPushService;
 import pl.ecommanager.catalog.service.SupplierOfferNotFoundException;
 import pl.ecommanager.integrations.channel.SalesChannelException;
 
@@ -37,10 +40,31 @@ class SalesOfferController {
         }
     }
 
-    private final SalesOfferService service;
+    record StockPushView(Long id, Integer previousQuantity, int quantity, String status, String error,
+            Instant createdAt) {
+        static StockPushView of(StockPush p) {
+            return new StockPushView(p.getId(), p.getPreviousQuantity(), p.getQuantity(), p.getStatus(),
+                    p.getError(), p.getCreatedAt());
+        }
+    }
 
-    SalesOfferController(SalesOfferService service) {
+    private final SalesOfferService service;
+    private final StockPushService stock;
+
+    SalesOfferController(SalesOfferService service, StockPushService stock) {
         this.service = service;
+        this.stock = stock;
+    }
+
+    /** Wysyła do kanału stan magazynowy z ostatniego odczytu oferty źródłowej. */
+    @PostMapping("/{id}/push-quantity")
+    StockPushView pushQuantity(@PathVariable Long id) {
+        return StockPushView.of(stock.pushQuantity(id));
+    }
+
+    @GetMapping("/{id}/stock-pushes")
+    List<StockPushView> stockPushes(@PathVariable Long id) {
+        return stock.history(id).stream().map(StockPushView::of).toList();
     }
 
     @PostMapping
