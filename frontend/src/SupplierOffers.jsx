@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import Notice from './Notice.jsx'
 import StatusChip from './StatusChip.jsx'
 import { money } from './format.js'
 
@@ -69,8 +70,8 @@ export default function SupplierOffers({ onChange }) {
           placeholder="https://allegro.pl/oferta/nazwa-oferty-1234567890" aria-label="Adres oferty" />
         <button type="submit" className="btn btn-primary">Dodaj ofertę</button>
       </form>
-      {notice && <p className="notice" role="status">{notice}</p>}
-      {error && <p className="notice error" role="alert">{error}</p>}
+      {notice && <Notice role="status">{notice}</Notice>}
+      {error && <Notice className="error" role="alert">{error}</Notice>}
       {offers.length === 0 ? <p className="muted">Brak ofert. Dodaj pierwszą linkiem.</p> : (
         <div className="table-wrap">
           <table>

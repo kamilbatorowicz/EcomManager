@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Notice from './Notice.jsx'
 import { PlatformFilter, PlatformTag } from './PlatformFilter.jsx'
 import { platformOf } from './platforms.js'
 import { money } from './format.js'
+import PriceHistory from './PriceHistory.jsx'
+import SyncPanel from './SyncPanel.jsx'
 
 const PAGE_SIZE = 20
 
@@ -26,6 +29,51 @@ const num = (text) => {
 
 const percent = (rate) => (rate == null ? '—' : `${(Number(rate) * 100).toLocaleString('pl-PL', { maximumFractionDigits: 2 })}%`)
 
+const fxRate = (rate) => Number(rate).toLocaleString('pl-PL', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
+const day = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('pl-PL')
+
+/** Kursy NBP używane do przeliczania cen dostawców w obcych walutach. */
+function FxRates({ onRefreshed }) {
+  const [rates, setRates] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null)
+
+  const load = useCallback(() => call('/api/fx-rates').then(setRates).catch(() => setRates([])), [])
+  useEffect(() => { load() }, [load])
+
+  const refresh = async () => {
+    setBusy(true)
+    setMessage(null)
+    try {
+      const result = await call('/api/fx-rates/refresh', { method: 'POST' })
+      setRates(result.rates)
+      setMessage(result.errors.length > 0 ? { ok: false, text: result.errors.join(' ') } : { ok: true, text: 'Kursy zostały odświeżone.' })
+      onRefreshed?.()
+    } catch (e) {
+      setMessage({ ok: false, text: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fx-bar">
+      <div className="fx-rates">
+        <strong>Kursy NBP</strong>
+        {rates === null ? <span className="muted">Ładowanie…</span> : rates.length === 0
+          ? <span className="muted">Brak kursów. Ceny dostawców w obcych walutach nie będą przeliczane.</span>
+          : rates.map((r) => (
+            <span key={r.currency} className={r.stale ? 'fx-chip fx-stale' : 'fx-chip'} title={r.stale ? 'Kurs jest za stary, więc ceny w tej walucie nie są przeliczane.' : 'Kurs średni NBP'}>
+              {r.currency} {fxRate(r.rate)} <small>{day(r.effectiveDate)}</small>
+            </span>
+          ))}
+      </div>
+      <button type="button" className="btn" disabled={busy} onClick={refresh}>{busy ? 'Pobieranie…' : 'Odśwież kursy'}</button>
+      {message && <Notice className={message.ok ? 'success fx-message' : 'error fx-message'} role="status">{message.text}</Notice>}
+    </div>
+  )
+}
+
 const roundingLabel = { NONE: 'Do grosza (w górę)', X_99: 'Do ,99 (w górę)' }
 
 const toForm = (s) => ({
@@ -47,12 +95,13 @@ const toBody = (f) => ({
 function Breakdown({ overview, currency, showCurrent = true }) {
   const c = overview?.calculation
   if (!overview) return null
-  if (overview.calculationError) return <p className="notice error">{overview.calculationError}</p>
+  if (overview.calculationError) return <Notice className="error" dismissible={false}>{overview.calculationError}</Notice>
   if (!c) return null
   return (
     <>
       <p className="rule-price">{money(c.price, currency)}<span> wyliczona cena sprzedaży</span></p>
       <dl>
+        {overview.fx && (<><dt>Cena u dostawcy</dt><dd>{money(overview.fx.originalPrice, overview.fx.currency)} × {fxRate(overview.fx.rate)}</dd></>)}
         <dt>Cena zakupu (dostawca)</dt><dd>{money(c.purchasePrice, currency)}</dd>
         <dt>Koszty dodatkowe</dt><dd>{money(c.additionalCosts, currency)}</dd>
         <dt>Koszt razem</dt><dd>{money(c.cost, currency)}</dd>
@@ -134,8 +183,8 @@ function DefaultsForm({ defaults, onSaved }) {
             <input inputMode="decimal" value={sample} onChange={(e) => setSample(e.target.value)} />
           </label>
           <Breakdown overview={preview} currency="PLN" showCurrent={false} />
-          {notice && <p className="notice" role="status">{notice}</p>}
-          {error && <p className="notice error" role="alert">{error}</p>}
+          {notice && <Notice role="status">{notice}</Notice>}
+          {error && <Notice className="error" role="alert">{error}</Notice>}
         </div>
       </div>
     </article>
@@ -214,7 +263,7 @@ function EditDialog({ row, defaults, onClose, onChanged }) {
         </div>
         <div className="rule-result" aria-live="polite">
           <Breakdown overview={overview} currency={currency} />
-          {error && <p className="notice error" role="alert">{error}</p>}
+          {error && <Notice className="error" role="alert">{error}</Notice>}
         </div>
       </div>
       <footer className="dialog-actions">
@@ -236,7 +285,26 @@ export default function PriceRules({ version = 0 }) {
   const [platform, setPlatform] = useState('all')
   const [page, setPage] = useState(0)
   const [editing, setEditing] = useState(null)
+  const [history, setHistory] = useState(null)
   const [error, setError] = useState('')
+  const [confirmId, setConfirmId] = useState(null)
+  const [pushingId, setPushingId] = useState(null)
+  const [pushNotice, setPushNotice] = useState(null)
+
+  const push = async (row) => {
+    setPushingId(row.salesOfferId)
+    setConfirmId(null)
+    setPushNotice(null)
+    try {
+      const result = await call(`/api/sales-offers/${row.salesOfferId}/push-price`, { method: 'POST' })
+      setPushNotice({ ok: true, text: `Cena „${row.title}” zmieniona na ${money(result.price, result.currency)}.` })
+    } catch (e) {
+      setPushNotice({ ok: false, text: `Nie udało się zmienić ceny „${row.title}”: ${e.message}` })
+    } finally {
+      setPushingId(null)
+      load()
+    }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -262,11 +330,13 @@ export default function PriceRules({ version = 0 }) {
       <div className="section-heading">
         <div>
           <h2 id="rules-title" className="sr-only">Ustawienia cen</h2>
-          <p className="muted">Cena Twojej oferty liczona z ceny dostawcy. To tylko podgląd, nic nie jest wysyłane do Allegro.</p>
+          <p className="muted">Cena Twojej oferty liczona z ceny dostawcy. Cena trafia na Allegro dopiero po kliknięciu „Zaktualizuj cenę” i potwierdzeniu.</p>
         </div>
       </div>
-      {error && <p className="notice error" role="alert">{error}</p>}
+      {error && <Notice className="error" role="alert">{error}</Notice>}
       {defaults && <DefaultsForm defaults={defaults} onSaved={load} />}
+      <FxRates onRefreshed={load} />
+      <SyncPanel onRan={load} />
 
       {rows && rows.length === 0 && <p className="muted">Najpierw powiąż swoją ofertę z ofertą źródłową.</p>}
       {rows && rows.length > 0 && (
@@ -277,6 +347,7 @@ export default function PriceRules({ version = 0 }) {
               placeholder="Szukaj produktu" aria-label="Szukaj produktu" />
             <span className="muted">{filtered.length} z {rows.length}</span>
           </div>
+          {pushNotice && <Notice className={pushNotice.ok ? 'success' : 'error'} role="status">{pushNotice.text}</Notice>}
           <div className="table-wrap">
             <table>
               <thead>
@@ -290,7 +361,10 @@ export default function PriceRules({ version = 0 }) {
                       <div className="muted cell-sub">{r.supplierTitle}</div>
                       <PlatformTag platform={platformOf(r.channel)} />
                     </td>
-                    <td className="num">{money(r.purchasePrice, r.currency)}</td>
+                    <td className="num">
+                      {money(r.purchasePrice, r.currency)}
+                      {r.fx && <div className="muted cell-sub">{money(r.fx.originalPrice, r.fx.currency)} × {fxRate(r.fx.rate)}</div>}
+                    </td>
                     <td className="num">
                       {r.calculation ? <strong>{money(r.calculation.price, r.currency)}</strong>
                         : <span className="muted" title={r.calculationError}>—</span>}
@@ -298,7 +372,26 @@ export default function PriceRules({ version = 0 }) {
                     <td className="num">{money(r.currentPrice, r.currency)}</td>
                     <td className="num">{r.calculation ? `${money(r.calculation.profit, r.currency)} (${percent(r.calculation.effectiveMarginRate)})` : '—'}</td>
                     <td><span className={r.customized ? 'tag tag-custom' : 'tag'}>{r.customized ? 'Własne' : 'Domyślne'}</span></td>
-                    <td><button type="button" className="btn" onClick={() => setEditing(r)}>Edytuj</button></td>
+                    <td><div className="row-actions">
+                      {confirmId === r.salesOfferId ? (
+                        <>
+                          <span className="confirm-text">Wysłać {money(r.calculation?.price, r.currency)}?</span>
+                          <button type="button" className="btn btn-primary" onClick={() => push(r)}>Wyślij</button>
+                          <button type="button" className="btn" onClick={() => setConfirmId(null)}>Anuluj</button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" className="btn" onClick={() => setEditing(r)}>Edytuj</button>
+                          <button type="button" className="btn" onClick={() => setHistory(r)}>Historia</button>
+                          <button type="button" className="btn btn-wide" disabled={!r.calculation || pushingId === r.salesOfferId
+                            || Number(r.calculation?.price) === Number(r.currentPrice)}
+                            title={!r.calculation ? r.calculationError : 'Wyślij wyliczoną cenę na Allegro'}
+                            onClick={() => setConfirmId(r.salesOfferId)}>
+                            {pushingId === r.salesOfferId ? 'Wysyłanie…' : 'Zaktualizuj cenę'}
+                          </button>
+                        </>
+                      )}
+                      </div></td>
                   </tr>
                 ))}
               </tbody>
@@ -316,6 +409,7 @@ export default function PriceRules({ version = 0 }) {
           )}
         </>
       )}
+      {history && <PriceHistory key={history.salesOfferId} row={history} onClose={() => setHistory(null)} />}
       {editing && <EditDialog key={editing.salesOfferId} row={editing} defaults={defaults} onClose={() => setEditing(null)} onChanged={load} />}
     </section>
   )

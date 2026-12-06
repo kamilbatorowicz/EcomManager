@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Notice from './Notice.jsx'
 import PlatformLogo from './PlatformLogo.jsx'
 
 const messages = {
@@ -115,8 +116,8 @@ function AllegroConnectionCard({ role, title }) {
         {loading && <p>Sprawdzanie połączenia z Allegro…</p>}
         {connected && <p className="integration-account">Połączono z kontem <strong>{connection.login}</strong></p>}
         {connection && states[connection.state] && <p>{states[connection.state]}</p>}
-        {notice && <p role="status">{notice}</p>}
-        {error && <p className="message-error" role="alert">{error}</p>}
+        {notice && <Notice role="status">{notice}</Notice>}
+        {error && <Notice className="error" role="alert">{error}</Notice>}
       </div>
       <div className="integration-actions">
         <button className="button" onClick={connect}
