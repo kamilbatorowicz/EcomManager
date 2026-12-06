@@ -44,6 +44,10 @@ public class SalesOfferService {
             }
             throw new IllegalStateException("Ta oferta jest już powiązana z inną ofertą źródłową.");
         }
+        salesOffers.findFirstBySupplierOfferId(supplierOfferId).ifPresent(other -> {
+            throw new IllegalStateException("Ta oferta źródłowa jest już powiązana z ofertą " + other.getExternalId()
+                    + ". Rozłącz ją, aby powiązać inną.");
+        });
         ChannelOffer data = channel.listOffers().stream().filter(o -> o.externalId().equals(id)).findFirst()
                 .orElseThrow(() -> new ChannelOfferNotFoundException(id));
         return tx.execute(status -> {
