@@ -1,6 +1,8 @@
 package pl.ecommanager.integrations.allegro.channel;
 
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -19,6 +21,7 @@ import pl.ecommanager.integrations.allegro.client.AllegroClient;
 import pl.ecommanager.integrations.allegro.persistence.AllegroConnection;
 import pl.ecommanager.integrations.allegro.persistence.AllegroConnectionRepository;
 import pl.ecommanager.integrations.allegro.security.TokenCipher;
+import pl.ecommanager.integrations.channel.SalesChannelException;
 
 @SpringBootTest(properties = {
     "spring.config.import=",
@@ -29,7 +32,8 @@ import pl.ecommanager.integrations.allegro.security.TokenCipher;
     "allegro.client-secret=test-secret",
     "allegro.user-agent=EcomManager/test",
     "allegro.token-encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-    "allegro.refresh-delay-ms=86400000"
+    "allegro.refresh-delay-ms=86400000",
+    "allegro.retry-delay-ms=0"
 })
 @AutoConfigureMockMvc
 class AllegroSalesChannelTest {
@@ -37,6 +41,7 @@ class AllegroSalesChannelTest {
     @Autowired AllegroConnectionRepository repository;
     @Autowired TokenCipher cipher;
     @MockitoBean AllegroClient client;
+    @Autowired AllegroSalesChannel channel;
 
     @BeforeEach
     void connect() {
@@ -100,5 +105,80 @@ class AllegroSalesChannelTest {
         connection.setAccessToken(null);
         repository.saveAndFlush(connection);
         mvc.perform(get("/api/sales-channels/allegro/offers")).andExpect(status().isConflict());
+    }
+
+    @Test
+    void sendsPriceAndStockToAllegro() {
+        when(client.patch(eq("access"), eq("/sale/product-offers/111"), anyString()))
+                .thenReturn(new AllegroClient.Probe(202, "{}"));
+
+        channel.updatePrice("111", new java.math.BigDecimal("129.90"), "PLN");
+        channel.updateQuantity("111", 4);
+
+        verify(client).patch("access", "/sale/product-offers/111",
+                "{\"sellingMode\":{\"price\":{\"amount\":\"129.90\",\"currency\":\"PLN\"}}}");
+        verify(client).patch("access", "/sale/product-offers/111", "{\"stock\":{\"available\":4}}");
+    }
+
+    @Test
+    void reportsRejectedWrites() {
+        when(client.patch(eq("access"), anyString(), anyString()))
+                .thenReturn(new AllegroClient.Probe(422,
+                        "{\"errors\":[{\"userMessage\":\"Cena jest za niska\"}]}"));
+
+        var e = org.junit.jupiter.api.Assertions.assertThrows(SalesChannelException.class,
+                () -> channel.updatePrice("111", new java.math.BigDecimal("1.00"), "PLN"));
+
+        org.assertj.core.api.Assertions.assertThat(e.httpStatus()).isEqualTo(422);
+        org.assertj.core.api.Assertions.assertThat(e.getMessage()).contains("Cena jest za niska");
+    }
+
+    @Test
+    void reportsUnreachableAllegroOnWrite() {
+        when(client.patch(eq("access"), anyString(), anyString())).thenThrow(new RuntimeException("timeout"));
+
+        var e = org.junit.jupiter.api.Assertions.assertThrows(SalesChannelException.class,
+                () -> channel.updateQuantity("111", 1));
+
+        org.assertj.core.api.Assertions.assertThat(e.httpStatus()).isNull();
+    }
+
+    @Test
+    void retriesRateLimitedWritesAndSucceeds() {
+        when(client.patch(eq("access"), eq("/sale/product-offers/111"), anyString()))
+                .thenReturn(new AllegroClient.Probe(429, "{}"))
+                .thenReturn(new AllegroClient.Probe(429, "{}"))
+                .thenReturn(new AllegroClient.Probe(202, "{}"));
+
+        channel.updateQuantity("111", 2);
+
+        verify(client, org.mockito.Mockito.times(3)).patch(eq("access"), eq("/sale/product-offers/111"), anyString());
+    }
+
+    @Test
+    void givesUpAfterThreeRateLimitedAttempts() {
+        when(client.patch(eq("access"), anyString(), anyString())).thenReturn(new AllegroClient.Probe(429, "{}"));
+
+        var e = org.junit.jupiter.api.Assertions.assertThrows(SalesChannelException.class,
+                () -> channel.updateQuantity("111", 2));
+
+        org.assertj.core.api.Assertions.assertThat(e.httpStatus()).isEqualTo(429);
+        org.assertj.core.api.Assertions.assertThat(e.getMessage()).contains("limit");
+        verify(client, org.mockito.Mockito.times(3)).patch(eq("access"), anyString(), anyString());
+    }
+
+    @Test
+    void retriesAfterTimeoutButNotAfterValidationError() {
+        when(client.patch(eq("access"), eq("/sale/product-offers/111"), anyString()))
+                .thenThrow(new RuntimeException("timeout"))
+                .thenReturn(new AllegroClient.Probe(200, "{}"));
+        channel.updatePrice("111", new java.math.BigDecimal("10.00"), "PLN");
+        verify(client, org.mockito.Mockito.times(2)).patch(eq("access"), eq("/sale/product-offers/111"), anyString());
+
+        when(client.patch(eq("access"), eq("/sale/product-offers/222"), anyString()))
+                .thenReturn(new AllegroClient.Probe(422, "{}"));
+        org.junit.jupiter.api.Assertions.assertThrows(SalesChannelException.class,
+                () -> channel.updatePrice("222", new java.math.BigDecimal("10.00"), "PLN"));
+        verify(client, org.mockito.Mockito.times(1)).patch(eq("access"), eq("/sale/product-offers/222"), anyString());
     }
 }
