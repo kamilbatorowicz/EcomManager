@@ -14,15 +14,20 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import pl.ecommanager.fx.client.NbpClient;
 import pl.ecommanager.fx.service.FxService;
+import pl.ecommanager.integrations.http.RateLimitInterceptor;
+import pl.ecommanager.integrations.http.RateLimiter;
 
 @Configuration
 class FxConfiguration {
     @Bean
-    NbpClient nbpClient(RestClient.Builder builder, @Value("${fx.nbp-url:https://api.nbp.pl/api}") String url) {
+    NbpClient nbpClient(RestClient.Builder builder, @Value("${fx.nbp-url:https://api.nbp.pl/api}") String url,
+            @Value("${fx.rate-limit-per-second:2}") int perSecond) {
         var httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         var factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(Duration.ofSeconds(10));
-        return new NbpClient(builder.requestFactory(factory).build(), url);
+        var limiter = new RateLimiter(perSecond, Duration.ofSeconds(1));
+        return new NbpClient(builder.requestFactory(factory).requestInterceptor(new RateLimitInterceptor(limiter))
+                .build(), url);
     }
 
     /** Cykliczne odświeżanie kursów (po starcie i potem co kilka godzin); wyłączane przez fx.refresh.enabled. */

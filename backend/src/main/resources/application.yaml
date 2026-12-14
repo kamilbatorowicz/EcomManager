@@ -22,6 +22,8 @@ server:
         same-site: lax
 
 allegro:
+  # maksymalna liczba zapytań do API Allegro na sekundę (jeden limit dla obu kont)
+  rate-limit-per-second: ${ALLEGRO_RATE_LIMIT_PER_SECOND:10}
   client-id: ${ALLEGRO_CLIENT_ID:}
   client-secret: ${ALLEGRO_CLIENT_SECRET:}
   user-agent: ${ALLEGRO_USER_AGENT:}
@@ -32,9 +34,12 @@ allegro:
 
 supplier:
   mock: ${SUPPLIER_MOCK:false}
+  allegro:
+    enabled: ${SUPPLIER_ALLEGRO:false}
 
 fx:
   nbp-url: https://api.nbp.pl/api
+  rate-limit-per-second: ${FX_RATE_LIMIT_PER_SECOND:2}
   currencies: EUR,USD,GBP,CZK
   max-age-days: 4
   refresh:
