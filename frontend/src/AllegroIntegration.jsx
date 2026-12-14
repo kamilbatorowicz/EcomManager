@@ -149,7 +149,13 @@ export default function AllegroIntegration({ platform = { key: 'allegro', name: 
   return (
     <section className="integration-section" aria-label={platform.name}>
       <div className="integration-card platform-card">
-        <div className="platform-card-header"><PlatformLogo platform={platform} /></div>
+        <div className="platform-card-header">
+          <PlatformLogo platform={platform} />
+          <div>
+            <h3 className="platform-card-title">Połączone konta</h3>
+            <p className="muted">Konto sprzedażowe zmienia ceny i stany, a konto dostawcy służy do odczytu ofert źródłowych.</p>
+          </div>
+        </div>
         <AllegroConnectionCard role="SALES" title="Konto sprzedażowe (Sandbox)" />
         <AllegroConnectionCard role="SUPPLIER" title="Konto dostawcy (Sandbox)" />
       </div>

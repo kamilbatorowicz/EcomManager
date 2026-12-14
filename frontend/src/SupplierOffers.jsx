@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import Notice from './Notice.jsx'
+import { useConfirm } from './ConfirmDialog.jsx'
 import StatusChip from './StatusChip.jsx'
 import { money } from './format.js'
 
@@ -27,6 +28,7 @@ export default function SupplierOffers({ onChange }) {
   const [url, setUrl] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [confirm, confirmDialog] = useConfirm()
 
   const load = useCallback(async () => {
     try {
@@ -56,15 +58,27 @@ export default function SupplierOffers({ onChange }) {
     run(() => call('/api/supplier-offers', json({ url })), 'Oferta została dodana.').then(() => setUrl(''))
   }
 
+  const remove = async (offer) => {
+    const ok = await confirm({
+      title: 'Usunąć ofertę źródłową?',
+      message: `„${offer.title}” zostanie usunięta razem z historią odczytów.`,
+      details: 'Oferty powiązanej z Twoją ofertą lub użytej w zestawie nie da się usunąć.',
+      confirmLabel: 'Usuń ofertę',
+      danger: true,
+    })
+    if (!ok) return
+    run(() => call(`/api/supplier-offers/${offer.id}`, { method: 'DELETE' }), 'Oferta źródłowa została usunięta.')
+  }
+
 
   return (
     <section className="panel" aria-labelledby="supplier-title">
-      <div className="section-heading">
+      <header className="tile-head">
         <div>
-          <h2 id="supplier-title" className="sr-only">Oferty źródłowe</h2>
-          <p className="muted">Wklej link do oferty dostawcy, aby ją dodać</p>
+          <h3 id="supplier-title">Oferty źródłowe</h3>
+          <p className="muted">Wklej link do oferty dostawcy, aby ją dodać. Aplikacja będzie odczytywać jej cenę i stan.</p>
         </div>
-      </div>
+      </header>
       <form className="supplier-form" onSubmit={add}>
         <input type="url" required value={url} onChange={(e) => setUrl(e.target.value)}
           placeholder="https://allegro.pl/oferta/nazwa-oferty-1234567890" aria-label="Adres oferty" />
@@ -91,6 +105,7 @@ export default function SupplierOffers({ onChange }) {
                   <td><StatusChip status={offer.status} /></td>
                   <td><div className="actions">
                     <button type="button" className="btn" onClick={() => run(() => call(`/api/supplier-offers/${offer.id}/refresh`, { method: 'POST' }), (r) => outcomes[r.outcome])}>Odśwież</button>
+                    <button type="button" className="btn" onClick={() => remove(offer)}>Usuń</button>
                   </div></td>
                 </tr>
               ))}
@@ -98,6 +113,7 @@ export default function SupplierOffers({ onChange }) {
           </table>
         </div>
       )}
+      {confirmDialog}
     </section>
   )
 }

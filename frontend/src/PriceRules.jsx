@@ -57,9 +57,15 @@ function FxRates({ onRefreshed }) {
   }
 
   return (
-    <div className="fx-bar">
+    <article className="tile">
+      <header className="tile-head">
+        <div>
+          <h3>Kursy NBP</h3>
+          <p className="muted">Średnie kursy z tabeli A NBP. Służą do przeliczania cen dostawców w obcych walutach na złotówki.</p>
+        </div>
+        <button type="button" className="btn" disabled={busy} onClick={refresh}>{busy ? 'Pobieranie…' : 'Odśwież kursy'}</button>
+      </header>
       <div className="fx-rates">
-        <strong>Kursy NBP</strong>
         {rates === null ? <span className="muted">Ładowanie…</span> : rates.length === 0
           ? <span className="muted">Brak kursów. Ceny dostawców w obcych walutach nie będą przeliczane.</span>
           : rates.map((r) => (
@@ -68,9 +74,8 @@ function FxRates({ onRefreshed }) {
             </span>
           ))}
       </div>
-      <button type="button" className="btn" disabled={busy} onClick={refresh}>{busy ? 'Pobieranie…' : 'Odśwież kursy'}</button>
       {message && <Notice className={message.ok ? 'success fx-message' : 'error fx-message'} role="status">{message.text}</Notice>}
-    </div>
+    </article>
   )
 }
 
@@ -107,6 +112,7 @@ function Breakdown({ overview, currency, showCurrent = true }) {
         <dt>Koszt razem</dt><dd>{money(c.cost, currency)}</dd>
         <dt>Prowizja ({percent(c.commissionRate)})</dt><dd>{money(c.commissionAmount, currency)}</dd>
         <dt>Zysk</dt><dd>{money(c.profit, currency)} ({percent(c.effectiveMarginRate)})</dd>
+        {Number(c.discountRate) > 0 && (<><dt>Rabat zestawu</dt><dd>{percent(c.discountRate)}{c.discountLimited && ' (ograniczony do progu opłacalności)'}</dd></>)}
         {c.floorApplied && (<><dt>Cena minimalna</dt><dd>zastosowana ({money(c.floorPrice, currency)})</dd></>)}
         {showCurrent && (<><dt>Teraz w Twojej ofercie</dt><dd>{money(overview.currentPrice, currency)}</dd></>)}
       </dl>
@@ -197,6 +203,8 @@ function EditDialog({ row, defaults, onClose, onChanged }) {
   const [overview, setOverview] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [fetching, setFetching] = useState(false)
+  const [fetched, setFetched] = useState('')
   const base = `/api/sales-offers/${row.salesOfferId}/price-rule`
   const currency = row.currency ?? 'PLN'
 
@@ -219,6 +227,24 @@ function EditDialog({ row, defaults, onClose, onChanged }) {
 
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value })
   const hint = (value, suffix = '') => (value == null ? 'brak' : `domyślnie: ${value}${suffix}`)
+
+  /** Pobiera prowizję z Allegro i od razu zapisuje ją jako stawkę dla tego powiązania. */
+  const fetchCommission = async () => {
+    setFetching(true)
+    setError('')
+    setFetched('')
+    try {
+      const data = await call(`${base}/fetch-commission`, { method: 'POST' })
+      setOverview(data.overview)
+      setForm((current) => ({ ...current, commission: String(data.commissionPercent) }))
+      setFetched(`Allegro nalicza ${money(data.feeAmount, currency)} prowizji, czyli ${data.commissionPercent}% ceny. Stawka została zapisana.`)
+      await onChanged()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setFetching(false)
+    }
+  }
 
   const run = async (action) => {
     setBusy(true)
@@ -249,6 +275,13 @@ function EditDialog({ row, defaults, onClose, onChanged }) {
             <label>Marża (%)<input inputMode="decimal" value={form.margin} onChange={set('margin')} placeholder={hint(defaults?.marginPercent, '%')} /></label>
             <label>Prowizja kanału (%)<input inputMode="decimal" value={form.commission} onChange={set('commission')} placeholder={hint(defaults?.commissionPercent, '%')} /></label>
           </div>
+          <div className="row-actions">
+            <button type="button" className="btn" disabled={fetching || busy} onClick={fetchCommission}
+              title="Pyta Allegro o prowizję dla tej oferty i zapisuje stawkę (dla zapisanych wcześniej ustawień)">
+              {fetching ? 'Pobieranie…' : 'Pobierz prowizję z Allegro'}
+            </button>
+          </div>
+          {fetched && <Notice role="status">{fetched}</Notice>}
           <div className="field-pair">
             <label>Koszty dodatkowe ({currency})<input inputMode="decimal" value={form.costs} onChange={set('costs')} placeholder={hint(defaults?.additionalCosts)} /></label>
             <label>Cena minimalna ({currency})<input inputMode="decimal" value={form.floor} onChange={set('floor')} placeholder={defaults?.floorPrice == null ? 'brak' : hint(defaults.floorPrice)} /></label>
@@ -278,7 +311,27 @@ function EditDialog({ row, defaults, onClose, onChanged }) {
   )
 }
 
+const SECTIONS = [
+  { key: 'produkty', label: 'Produkty' },
+  { key: 'kursy', label: 'Kursy NBP' },
+  { key: 'synchronizacja', label: 'Synchronizacja' },
+]
+const SECTION_KEY = 'price-settings-section'
+
+function initialSection() {
+  try {
+    const saved = window.localStorage.getItem(SECTION_KEY)
+    if (SECTIONS.some((x) => x.key === saved)) return saved
+  } catch { /* pamięć przeglądarki bywa niedostępna */ }
+  return SECTIONS[0].key
+}
+
 export default function PriceRules({ version = 0 }) {
+  const [section, setSection] = useState(initialSection)
+  const selectSection = (key) => {
+    setSection(key)
+    try { window.localStorage.setItem(SECTION_KEY, key) } catch { /* pomijamy */ }
+  }
   const [defaults, setDefaults] = useState(null)
   const [rows, setRows] = useState(null)
   const [query, setQuery] = useState('')
@@ -327,17 +380,29 @@ export default function PriceRules({ version = 0 }) {
 
   return (
     <section className="panel" aria-labelledby="rules-title">
-      <div className="section-heading">
-        <div>
-          <h2 id="rules-title" className="sr-only">Ustawienia cen</h2>
-          <p className="muted">Cena Twojej oferty liczona z ceny dostawcy. Cena trafia na Allegro dopiero po kliknięciu „Zaktualizuj cenę” i potwierdzeniu.</p>
-        </div>
-      </div>
+      <h2 id="rules-title" className="sr-only">Ustawienia cen</h2>
       {error && <Notice className="error" role="alert">{error}</Notice>}
       {defaults && <DefaultsForm defaults={defaults} onSaved={load} />}
-      <FxRates onRefreshed={load} />
-      <SyncPanel onRan={load} />
 
+      <div className="seg-tabs" role="tablist" aria-label="Sekcje ustawień cen">
+        {SECTIONS.map((x) => (
+          <button key={x.key} type="button" role="tab" id={`price-tab-${x.key}`} aria-selected={section === x.key}
+            aria-controls="price-section-panel" className="seg-tab" onClick={() => selectSection(x.key)}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <div id="price-section-panel" role="tabpanel" aria-labelledby={`price-tab-${section}`}>
+      {section === 'kursy' && <FxRates onRefreshed={load} />}
+      {section === 'synchronizacja' && <SyncPanel onRan={load} />}
+
+      {section === 'produkty' && <article className="tile">
+      <header className="tile-head">
+        <div>
+          <h3>Ceny produktów</h3>
+          <p className="muted">Cena Twojej oferty liczona z ceny dostawcy. Trafia na Allegro dopiero po kliknięciu „Zaktualizuj cenę” i potwierdzeniu.</p>
+        </div>
+      </header>
       {rows && rows.length === 0 && <p className="muted">Najpierw powiąż swoją ofertę z ofertą źródłową.</p>}
       {rows && rows.length > 0 && (
         <>
@@ -409,6 +474,8 @@ export default function PriceRules({ version = 0 }) {
           )}
         </>
       )}
+      </article>}
+      </div>
       {history && <PriceHistory key={history.salesOfferId} row={history} onClose={() => setHistory(null)} />}
       {editing && <EditDialog key={editing.salesOfferId} row={editing} defaults={defaults} onClose={() => setEditing(null)} onChanged={load} />}
     </section>

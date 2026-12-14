@@ -11,8 +11,8 @@ async function call(path) {
 
 const when = (iso) => new Date(iso).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' })
 
-/** Łączy odczyty ceny dostawcy i wysyłki ceny na Allegro w jedną oś czasu (od najstarszych). */
-export function buildTimeline(observations, pushes) {
+/** Łączy odczyty ceny dostawcy oraz wysyłki ceny i stanu na Allegro w jedną oś czasu (od najstarszych). */
+export function buildTimeline(observations, pushes, stockPushes = []) {
   const supplier = [...observations]
     .sort((a, b) => new Date(a.observedAt) - new Date(b.observedAt) || a.id - b.id)
     .map((o) => ({ kind: 'supplier', key: `o${o.id}`, at: o.observedAt, status: o.status, price: o.price, currency: o.currency }))
@@ -27,7 +27,12 @@ export function buildTimeline(observations, pushes) {
     kind: 'push', key: `p${p.id}`, at: p.createdAt, status: p.status, price: p.price, previous: p.previousPrice,
     currency: p.currency, error: p.error,
   }))
-  return [...supplier, ...sent].sort((a, b) => new Date(a.at) - new Date(b.at))
+  // Wysyłki, po których stan się nie zmienił (np. stare kliknięcia), nie są zdarzeniem wartym historii.
+  const stock = stockPushes.filter((p) => p.status !== 'SUCCESS' || (p.action ?? 'QUANTITY') !== 'QUANTITY' || p.previousQuantity !== p.quantity).map((p) => ({
+    kind: 'stock', key: `s${p.id}`, at: p.createdAt, status: p.status, quantity: p.quantity,
+    previousQuantity: p.previousQuantity, error: p.error, action: p.action ?? 'QUANTITY',
+  }))
+  return [...supplier, ...sent, ...stock].sort((a, b) => new Date(a.at) - new Date(b.at))
 }
 
 /** Wykres schodkowy jednej serii: cena obowiązuje do następnej zmiany. Każda seria ma własną skalę. */
@@ -75,7 +80,19 @@ function Charts({ timeline }) {
 function Entry({ e }) {
   const currency = e.currency ?? 'PLN'
   let text
-  if (e.kind === 'push') {
+  if (e.kind === 'stock' && e.action === 'END') {
+    text = e.status === 'SUCCESS'
+      ? <>Zakończono ofertę na Allegro: brakuje składnika zestawu</>
+      : <>Nie udało się zakończyć oferty: {e.error}</>
+  } else if (e.kind === 'stock' && e.action === 'ACTIVATE') {
+    text = e.status === 'SUCCESS'
+      ? <>Wznowiono ofertę na Allegro</>
+      : <>Nie udało się wznowić oferty: {e.error}</>
+  } else if (e.kind === 'stock') {
+    text = e.status === 'SUCCESS'
+      ? <>Wysłano stan na Allegro: {e.previousQuantity ?? '?'} → <strong>{e.quantity} szt.</strong></>
+      : <>Nie udało się wysłać stanu {e.quantity} szt.: {e.error}</>
+  } else if (e.kind === 'push') {
     text = e.status === 'SUCCESS'
       ? <>Wysłano na Allegro: {money(e.previous, currency)} → <strong>{money(e.price, currency)}</strong></>
       : <>Nie udało się wysłać {money(e.price, currency)}: {e.error}</>
@@ -105,7 +122,8 @@ export default function PriceHistory({ row, onClose }) {
     Promise.all([
       row.supplierOfferId == null ? [] : call(`/api/supplier-offers/${row.supplierOfferId}/observations`),
       call(`/api/sales-offers/${row.salesOfferId}/price-pushes`),
-    ]).then(([observations, pushes]) => setTimeline(buildTimeline(observations, pushes)))
+      call(`/api/sales-offers/${row.salesOfferId}/stock-pushes`),
+    ]).then(([observations, pushes, stockPushes]) => setTimeline(buildTimeline(observations, pushes, stockPushes)))
       .catch((e) => setError(e.message))
   }, [row.supplierOfferId, row.salesOfferId])
 
@@ -113,14 +131,14 @@ export default function PriceHistory({ row, onClose }) {
     <dialog ref={ref} className="rule-dialog" onClose={onClose} onCancel={onClose}>
       <header className="dialog-head">
         <div>
-          <h3>Historia cen</h3>
+          <h3>Historia cen i stanów</h3>
           <p className="muted">{row.title}</p>
         </div>
         <button type="button" className="btn btn-quiet btn-icon" onClick={onClose} aria-label="Zamknij okno">✕</button>
       </header>
       {error && <Notice className="error" role="alert">{error}</Notice>}
       {!timeline && !error && <p className="muted">Ładowanie historii…</p>}
-      {timeline && timeline.length === 0 && <p className="muted">Brak historii. Odśwież ofertę źródłową albo wyślij cenę na Allegro.</p>}
+      {timeline && timeline.length === 0 && <p className="muted">Brak historii. Odśwież ofertę źródłową albo wyślij cenę lub stan na Allegro.</p>}
       {timeline && timeline.length > 0 && (
         <>
           <Charts timeline={timeline} />
