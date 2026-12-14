@@ -26,7 +26,8 @@ import pl.ecommanager.jobs.persistence.SyncExecutionRepository;
     "allegro.user-agent=EcomManager/test",
     "allegro.token-encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     "allegro.refresh-delay-ms=86400000",
-    "supplier.mock=true"
+    "supplier.mock=true",
+    "source.retry-delay-ms=0"
 })
 @AutoConfigureMockMvc
 class SupplierFlowTest {

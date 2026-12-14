@@ -242,6 +242,8 @@ Ta wersja przechowuje dwa połączone konta Allegro Sandbox: konto sprzedażowe 
 | `GET /api/price-rules` | Lista powiązań z wyliczoną ceną |
 
 Flaga `SUPPLIER_MOCK=true` włącza atrapę dostawcy: link w formacie Allegro (np. `https://allegro.pl/oferta/cokolwiek-1234567890`) tworzy symulowaną ofertę (`ALLEGRO_SIMULATED`) z danymi wyliczonymi z ID. Dane nie pochodzą z Allegro. Wyłącz ją w środowiskach produkcyjnych.
+
+Flaga `SUPPLIER_ALLEGRO=true` włącza prawdziwe źródło: link do oferty z Allegro Sandbox (`allegro.pl.allegrosandbox.pl` lub `business.allegro.pl.allegrosandbox.pl`) rejestruje ofertę z danymi z API Allegro (cena, stan, dostępność, EAN, czas realizacji). Oferta musi należeć do konta połączonego w roli `SUPPLIER`; bez połączonego konta odczyt kończy się komunikatem z prośbą o połączenie. To źródło ma pierwszeństwo przed atrapą dla adresów Sandboxa, więc przy używaniu prawdziwego źródła ustaw `SUPPLIER_MOCK=false`.
 | `GET /api/integrations/allegro/callback` | Odbiór odpowiedzi i powrót do panelu |
 
 Przepływ jest oparty na [dokumentacji autoryzacji Allegro](https://developer.allegro.pl/tutorials/uwierzytelnianie-i-autoryzacja-zlq9e75GdIR).

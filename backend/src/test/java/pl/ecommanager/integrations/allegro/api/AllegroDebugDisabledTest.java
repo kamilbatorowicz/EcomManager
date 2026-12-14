@@ -18,7 +18,8 @@ import org.springframework.test.web.servlet.MockMvc;
     "allegro.client-secret=test-secret",
     "allegro.user-agent=EcomManager/test",
     "allegro.token-encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-    "allegro.refresh-delay-ms=86400000"
+    "allegro.refresh-delay-ms=86400000",
+    "allegro.debug=false"
 })
 @AutoConfigureMockMvc
 class AllegroDebugDisabledTest {
