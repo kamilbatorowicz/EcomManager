@@ -2,11 +2,13 @@ import { useState } from 'react'
 import SupplierOffers from './SupplierOffers.jsx'
 import ChannelOffers from './ChannelOffers.jsx'
 import PriceRules from './PriceRules.jsx'
+import Forecast from './Forecast.jsx'
 
 const tabs = [
   { key: 'zrodlowe', label: 'Oferty źródłowe' },
   { key: 'moje', label: 'Moje oferty' },
   { key: 'ceny', label: 'Ustawienia cen' },
+  { key: 'prognozy', label: 'Prognozy' },
 ]
 const STORAGE_KEY = 'products-tab'
 
@@ -42,6 +44,7 @@ export default function Products() {
         {tab === 'zrodlowe' && <SupplierOffers onChange={changed} />}
         {tab === 'moje' && <ChannelOffers onChange={changed} />}
         {tab === 'ceny' && <PriceRules version={version} />}
+        {tab === 'prognozy' && <Forecast />}
       </div>
     </div>
   )

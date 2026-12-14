@@ -396,3 +396,31 @@
 .sub-tab { padding: 8px 2px 12px; }
 
 .discount-edit { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Prognozy sprzedaży */
+.status-bad { background: #fbe4e1; color: #9c241a; }
+.risk-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.risk-summary .fx-chip strong { margin-left: 4px; }
+.generator { margin: 0 0 16px; }
+.generator .muted { margin: 0 0 12px; max-width: 70ch; }
+.field-inline { display: inline-flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--muted); }
+.forecast-note { margin-top: 4px; font-size: .84rem; color: #8a5a00; max-width: 46ch; }
+.estimate { font-size: .78rem; }
+.sparkline { display: block; }
+.spark-bar { fill: #548a70; }
+.spark-zero { fill: #cdd8d0; }
+.runway-cell { display: flex; flex-direction: column; gap: 5px; min-width: 130px; }
+.runway-value { font-variant-numeric: tabular-nums; font-weight: 600; color: #17332a; }
+.runway { position: relative; height: 6px; border-radius: 3px; background: #e6ece8; overflow: visible; }
+.runway-fill { height: 100%; border-radius: 3px; background: #548a70; }
+.runway-high .runway-fill, .runway-out .runway-fill { background: #c4392d; }
+.runway-medium .runway-fill { background: #d99a1c; }
+.runway-mark { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; border-radius: 1px; background: #17332a; opacity: .55; }
+.backtest { padding: 4px 2px 8px; }
+.backtest p { margin: 0 0 10px; max-width: 80ch; font-size: .92rem; }
+.backtest dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; margin: 0; font-size: .92rem; }
+.backtest dt { color: var(--muted); }
+.backtest dd { margin: 0; font-variant-numeric: tabular-nums; }
+.forecast-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.generator-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.generator-fields .btn { width: auto; }
