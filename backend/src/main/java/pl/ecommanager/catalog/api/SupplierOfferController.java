@@ -8,6 +8,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,6 +19,8 @@ import pl.ecommanager.catalog.persistence.OfferObservation;
 import pl.ecommanager.catalog.persistence.SupplierOffer;
 import pl.ecommanager.catalog.service.RefreshOutcome;
 import pl.ecommanager.catalog.service.SupplierOfferNotFoundException;
+import pl.ecommanager.catalog.service.SupplierOfferDeletion;
+import pl.ecommanager.catalog.service.SupplierOfferInUseException;
 import pl.ecommanager.catalog.service.SupplierOfferService;
 import pl.ecommanager.integrations.source.InvalidSourceUrlException;
 import pl.ecommanager.integrations.source.OfferNotFoundException;
@@ -50,9 +53,11 @@ class SupplierOfferController {
     }
 
     private final SupplierOfferService service;
+    private final SupplierOfferDeletion deletion;
 
-    SupplierOfferController(SupplierOfferService service) {
+    SupplierOfferController(SupplierOfferService service, SupplierOfferDeletion deletion) {
         this.service = service;
+        this.deletion = deletion;
     }
 
     @PostMapping
@@ -75,6 +80,18 @@ class SupplierOfferController {
     @GetMapping("/{id}/observations")
     List<ObservationView> observations(@PathVariable Long id) {
         return service.history(id).stream().map(ObservationView::of).toList();
+    }
+
+    /** Usuwa ofertę źródłową razem z historią odczytów; nie usunie oferty, której coś używa. */
+    @DeleteMapping("/{id}")
+    ResponseEntity<Void> delete(@PathVariable Long id) {
+        deletion.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(SupplierOfferInUseException.class)
+    ResponseEntity<Map<String, String>> inUse(SupplierOfferInUseException e) {
+        return error(HttpStatus.CONFLICT, e.getMessage());
     }
 
     @PostMapping("/{id}/refresh")

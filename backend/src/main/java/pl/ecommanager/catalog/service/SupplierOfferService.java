@@ -6,6 +6,7 @@ import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import pl.ecommanager.catalog.model.ObservationStatus;
@@ -37,15 +38,20 @@ public class SupplierOfferService {
     public record Refresh(SupplierOffer offer, RefreshOutcome outcome, OfferObservation latest) {
     }
 
+    private static final int MAX_FETCH_ATTEMPTS = 3;
+
     private final SupplierSources sources;
     private final SupplierOfferRepository offers;
     private final ProductRepository products;
     private final OfferObservationRepository observations;
     private final SyncExecutionRepository executions;
     private final TransactionTemplate tx;
+    private final long retryDelayMs;
 
     public SupplierOfferService(SupplierSources sources, SupplierOfferRepository offers, ProductRepository products,
-            OfferObservationRepository observations, SyncExecutionRepository executions, TransactionTemplate tx) {
+            OfferObservationRepository observations, SyncExecutionRepository executions, TransactionTemplate tx,
+            @Value("${source.retry-delay-ms:500}") long retryDelayMs) {
+        this.retryDelayMs = retryDelayMs;
         this.sources = sources;
         this.offers = offers;
         this.products = products;
@@ -64,7 +70,7 @@ public class SupplierOfferService {
             return new Registration(offer,
                     observations.findFirstBySupplierOfferIdOrderByObservedAtDesc(offer.getId()).orElse(null), false);
         }
-        SourceOffer data = source.fetch(ref.externalId());
+        SourceOffer data = fetchWithRetry(source, ref.externalId());
         return tx.execute(status -> {
             Product product = new Product();
             product.setName(data.title());
@@ -88,7 +94,7 @@ public class SupplierOfferService {
         SupplierSource source = sources.forPlatform(offer.getPlatform());
         Instant started = Instant.now();
         try {
-            SourceOffer data = source.fetch(offer.getExternalId());
+            SourceOffer data = fetchWithRetry(source, offer.getExternalId());
             return tx.execute(status -> {
                 SupplierOffer current = offers.findById(id).orElseThrow();
                 OfferObservation last = observations.findFirstBySupplierOfferIdOrderByObservedAtDesc(id).orElse(null);
@@ -125,6 +131,36 @@ public class SupplierOfferService {
         } catch (SourceTemporaryException e) {
             record(id, started, ExecutionStatus.FAILED, e.httpStatus(), e.getMessage());
             throw e;
+        }
+    }
+
+    /**
+     * Odczyt z ponowieniami: przy chwilowym błędzie źródła (429, timeout) próbujemy do trzech razy, z rosnącą przerwą.
+     * Oferta, której nie ma (OfferNotFoundException), i inne błędy nie są ponawiane. Odczyt niczego nie zmienia,
+     * więc ponowienie jest bezpieczne.
+     */
+    private SourceOffer fetchWithRetry(SupplierSource source, String externalId) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return source.fetch(externalId);
+            } catch (SourceTemporaryException e) {
+                if (attempt >= MAX_FETCH_ATTEMPTS) {
+                    throw e;
+                }
+                pause(attempt);
+            }
+        }
+    }
+
+    private void pause(int attempt) {
+        if (retryDelayMs <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(retryDelayMs * attempt);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SourceTemporaryException("Przerwano odczyt oferty źródłowej.", null);
         }
     }
 

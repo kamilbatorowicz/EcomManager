@@ -8,4 +8,6 @@ public interface OfferObservationRepository extends JpaRepository<OfferObservati
     List<OfferObservation> findBySupplierOfferIdOrderByObservedAtDescIdDesc(Long supplierOfferId);
 
     Optional<OfferObservation> findFirstBySupplierOfferIdOrderByObservedAtDesc(Long supplierOfferId);
+
+    void deleteBySupplierOfferId(Long supplierOfferId);
 }
