@@ -63,3 +63,11 @@ management:
   endpoint:
     health:
       show-details: never
+
+# Prognozy sprzedaży: okno WMA w dniach, próg wysokiego ryzyka braków, minimum dni historii do uznania prognozy za
+# wiarygodną; generator danych testowych sprzedaży (do wyłączenia poza środowiskiem deweloperskim).
+forecast:
+  window-days: ${FORECAST_WINDOW_DAYS:14}
+  risk-days: ${FORECAST_RISK_DAYS:7}
+  min-reliable-days: ${FORECAST_MIN_RELIABLE_DAYS:7}
+  generator-enabled: ${FORECAST_GENERATOR:true}

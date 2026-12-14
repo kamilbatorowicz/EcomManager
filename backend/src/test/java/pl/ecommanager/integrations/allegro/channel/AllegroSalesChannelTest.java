@@ -282,4 +282,64 @@ class AllegroSalesChannelTest {
 
         verify(client, org.mockito.Mockito.times(2)).put(eq("access"), anyString(), anyString());
     }
+
+    private static String form(String status, String offerId, int quantity, String boughtAt) {
+        return "{\"status\":\"" + status + "\",\"lineItems\":[{\"offer\":{\"id\":\"" + offerId + "\"},\"quantity\":"
+                + quantity + ",\"boughtAt\":\"" + boughtAt + "\"}]}";
+    }
+
+    @Test
+    void mapsSalesFromOrdersAndSkipsCancelled() {
+        String body = "{\"checkoutForms\":[" + form("READY_FOR_PROCESSING", "111", 2, "2026-12-10T10:15:00.000Z") + ","
+                + form("CANCELLED", "111", 5, "2026-12-10T11:00:00.000Z") + ","
+                + form("FILLED_IN", "222", 1, "2026-12-11T09:00:00.000Z") + "]}";
+        when(client.get(eq("access"), eq("/order/checkout-forms"), anyMap())).thenReturn(new AllegroClient.Probe(200, body));
+
+        var sales = channel.listSales(java.time.LocalDate.of(2026, 12, 1));
+
+        org.assertj.core.api.Assertions.assertThat(sales).containsExactly(
+                new pl.ecommanager.integrations.channel.SaleLine("111", java.time.LocalDate.of(2026, 12, 10), 2),
+                new pl.ecommanager.integrations.channel.SaleLine("222", java.time.LocalDate.of(2026, 12, 11), 1));
+    }
+
+    @Test
+    void assignsLateEveningOrdersToThePolishDay() {
+        // 23:30 UTC to już 00:30 następnego dnia w Polsce
+        String body = "{\"checkoutForms\":[" + form("BOUGHT", "111", 1, "2026-12-10T23:30:00.000Z") + "]}";
+        when(client.get(eq("access"), eq("/order/checkout-forms"), anyMap())).thenReturn(new AllegroClient.Probe(200, body));
+
+        var sales = channel.listSales(java.time.LocalDate.of(2026, 12, 1));
+
+        org.assertj.core.api.Assertions.assertThat(sales.get(0).day()).isEqualTo(java.time.LocalDate.of(2026, 12, 11));
+    }
+
+    @Test
+    void readsNextPageOfOrdersAndSendsDateFilter() {
+        StringBuilder first = new StringBuilder("{\"checkoutForms\":[");
+        for (int i = 0; i < 100; i++) {
+            first.append(i == 0 ? "" : ",").append(form("BOUGHT", "111", 1, "2026-12-10T10:00:00.000Z"));
+        }
+        first.append("]}");
+        String second = "{\"checkoutForms\":[" + form("BOUGHT", "222", 3, "2026-12-10T12:00:00.000Z") + "]}";
+        when(client.get(eq("access"), eq("/order/checkout-forms"), org.mockito.ArgumentMatchers.argThat(
+                (java.util.Map<String, String> q) -> q != null && "0".equals(q.get("offset")))))
+                .thenReturn(new AllegroClient.Probe(200, first.toString()));
+        when(client.get(eq("access"), eq("/order/checkout-forms"), org.mockito.ArgumentMatchers.argThat(
+                (java.util.Map<String, String> q) -> q != null && "100".equals(q.get("offset")))))
+                .thenReturn(new AllegroClient.Probe(200, second));
+
+        var sales = channel.listSales(java.time.LocalDate.of(2026, 12, 1));
+
+        org.assertj.core.api.Assertions.assertThat(sales).hasSize(101);
+        org.mockito.Mockito.verify(client, org.mockito.Mockito.times(2)).get(eq("access"), eq("/order/checkout-forms"), org.mockito.ArgumentMatchers.argThat(
+                (java.util.Map<String, String> q) -> q != null && q.get("lineItems.boughtAt.gte") != null
+                        && q.get("lineItems.boughtAt.gte").startsWith("2026-11-30T23:00:00")));
+    }
+
+    @Test
+    void orderReadRejectionBecomesChannelException() {
+        when(client.get(eq("access"), eq("/order/checkout-forms"), anyMap())).thenReturn(new AllegroClient.Probe(403, "{}"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> channel.listSales(java.time.LocalDate.of(2026, 12, 1)))
+                .isInstanceOf(SalesChannelException.class).hasMessageContaining("zamówień");
+    }
 }

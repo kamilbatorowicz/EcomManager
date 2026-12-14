@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +18,7 @@ import pl.ecommanager.integrations.allegro.client.AllegroClient;
 import pl.ecommanager.integrations.allegro.persistence.AllegroRole;
 import pl.ecommanager.integrations.allegro.service.AllegroService;
 import pl.ecommanager.integrations.channel.ChannelOffer;
+import pl.ecommanager.integrations.channel.SaleLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannelException;
 
@@ -23,6 +27,7 @@ import pl.ecommanager.integrations.channel.SalesChannelException;
 public class AllegroSalesChannel implements SalesChannel {
     private static final int PAGE_SIZE = 100;
     private static final int MAX_OFFERS = 1000;
+    private static final int MAX_ORDERS = 5000;
     private static final int MAX_ATTEMPTS = 3;
 
     private final AllegroClient client;
@@ -68,6 +73,63 @@ public class AllegroSalesChannel implements SalesChannel {
                 result.add(toOffer(node));
             }
             if (offers.size() < PAGE_SIZE) {
+                break;
+            }
+            offset += PAGE_SIZE;
+        }
+        return result;
+    }
+
+    /**
+     * Sprzedaż z zamówień (GET /order/checkout-forms, filtr po dacie zakupu pozycji), strona po stronie. Zamówienia
+     * anulowane są pomijane. Dzień liczymy w czasie polskim, bo od niego zależy wzorzec sprzedaży (np. weekendy).
+     */
+    @Override
+    public List<SaleLine> listSales(LocalDate from) {
+        String token = service.accessToken(AllegroRole.SALES);
+        ZoneId zone = ZoneId.of("Europe/Warsaw");
+        String since = from.atStartOfDay(zone).toOffsetDateTime().toInstant().toString();
+        List<SaleLine> result = new ArrayList<>();
+        int offset = 0;
+        while (offset < MAX_ORDERS) {
+            Map<String, String> query = new LinkedHashMap<>();
+            query.put("limit", String.valueOf(PAGE_SIZE));
+            query.put("offset", String.valueOf(offset));
+            query.put("lineItems.boughtAt.gte", since);
+            AllegroClient.Probe probe;
+            try {
+                probe = client.get(token, "/order/checkout-forms", query);
+            } catch (RuntimeException e) {
+                throw new SalesChannelException("Nie udało się połączyć z API Allegro.", null);
+            }
+            if (probe.status() != 200) {
+                throw new SalesChannelException("Allegro odrzuciło odczyt zamówień (HTTP " + probe.status() + ")"
+                        + errorDetail(probe.body()) + ".", probe.status());
+            }
+            JsonNode forms = parse(probe.body()).path("checkoutForms");
+            for (JsonNode form : forms) {
+                if ("CANCELLED".equals(form.path("status").asText())) {
+                    continue;
+                }
+                for (JsonNode line : form.path("lineItems")) {
+                    String offerId = line.path("offer").path("id").asText("");
+                    String boughtAt = line.path("boughtAt").asText("");
+                    int quantity = line.path("quantity").asInt(0);
+                    if (offerId.isBlank() || boughtAt.isBlank() || quantity < 1) {
+                        continue;
+                    }
+                    LocalDate day;
+                    try {
+                        day = OffsetDateTime.parse(boughtAt).atZoneSameInstant(zone).toLocalDate();
+                    } catch (RuntimeException e) {
+                        continue;
+                    }
+                    if (!day.isBefore(from)) {
+                        result.add(new SaleLine(offerId, day, quantity));
+                    }
+                }
+            }
+            if (forms.size() < PAGE_SIZE) {
                 break;
             }
             offset += PAGE_SIZE;

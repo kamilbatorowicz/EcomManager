@@ -1,6 +1,7 @@
 package pl.ecommanager.integrations.channel;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import pl.ecommanager.catalog.model.Platform;
 
@@ -19,6 +20,9 @@ public interface SalesChannel {
 
     /** Wznawia wcześniej zakończoną ofertę w kanale. */
     void activateOffer(String externalId);
+
+    /** Pozycje sprzedaży z zamówień złożonych od podanego dnia (bez zamówień anulowanych). */
+    List<SaleLine> listSales(LocalDate from);
 
     /** Kwota prowizji, jaką kanał naliczy za sprzedaż tej oferty po podanej cenie (w walucie oferty). */
     BigDecimal commissionFor(String externalId, BigDecimal price, String currency);
