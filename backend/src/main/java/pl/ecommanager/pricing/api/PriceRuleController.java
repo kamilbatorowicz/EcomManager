@@ -16,8 +16,10 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
+import pl.ecommanager.integrations.channel.SalesChannelException;
 import pl.ecommanager.pricing.model.PriceBasis;
 import pl.ecommanager.pricing.model.Rounding;
+import pl.ecommanager.pricing.service.CommissionService;
 import pl.ecommanager.pricing.service.PriceCalculation;
 import pl.ecommanager.pricing.service.PriceRuleService;
 import pl.ecommanager.pricing.service.PriceRuleService.Overview;
@@ -54,10 +56,16 @@ class PriceRuleController {
         }
     }
 
-    private final PriceRuleService service;
+    /** Wynik pobrania prowizji z kanału: zapisana stawka (w %), kwota prowizji z kanału i nowe wyliczenie. */
+    record FetchedCommissionView(OverviewView overview, BigDecimal feeAmount, BigDecimal commissionPercent) {
+    }
 
-    PriceRuleController(PriceRuleService service) {
+    private final PriceRuleService service;
+    private final CommissionService commissions;
+
+    PriceRuleController(PriceRuleService service, CommissionService commissions) {
         this.service = service;
+        this.commissions = commissions;
     }
 
     @GetMapping("/api/price-defaults")
@@ -106,6 +114,13 @@ class PriceRuleController {
         return OverviewView.of(service.preview(salesOfferId, toSettings(body)));
     }
 
+    /** Pobiera prowizję z kanału sprzedaży i zapisuje ją jako stawkę w regule tego powiązania. */
+    @PostMapping("/api/sales-offers/{salesOfferId}/price-rule/fetch-commission")
+    FetchedCommissionView fetchCommission(@PathVariable Long salesOfferId) {
+        CommissionService.Result r = commissions.fetchAndStore(salesOfferId);
+        return new FetchedCommissionView(OverviewView.of(r.overview()), r.feeAmount(), percent(r.commissionRate()));
+    }
+
     private static PriceSettings toSettings(SettingsBody b) {
         return new PriceSettings(b.additionalCosts(), rate(b.marginPercent()), rate(b.commissionPercent()),
                 b.floorPrice(), b.rounding(), b.priceBasis());
@@ -136,6 +151,12 @@ class PriceRuleController {
     @ExceptionHandler(IllegalStateException.class)
     ResponseEntity<Map<String, String>> conflict(IllegalStateException e) {
         return error(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    @ExceptionHandler(SalesChannelException.class)
+    ResponseEntity<Map<String, String>> channelError(SalesChannelException e) {
+        boolean auth = e.httpStatus() != null && (e.httpStatus() == 401 || e.httpStatus() == 403);
+        return error(auth ? HttpStatus.CONFLICT : HttpStatus.BAD_GATEWAY, e.getMessage());
     }
 
     private ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {

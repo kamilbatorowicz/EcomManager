@@ -13,4 +13,13 @@ public interface SalesChannel {
     void updatePrice(String externalId, BigDecimal price, String currency);
 
     void updateQuantity(String externalId, int quantity);
+
+    /** Kończy ofertę w kanale (oferta przestaje być widoczna dla kupujących). */
+    void endOffer(String externalId);
+
+    /** Wznawia wcześniej zakończoną ofertę w kanale. */
+    void activateOffer(String externalId);
+
+    /** Kwota prowizji, jaką kanał naliczy za sprzedaż tej oferty po podanej cenie (w walucie oferty). */
+    BigDecimal commissionFor(String externalId, BigDecimal price, String currency);
 }

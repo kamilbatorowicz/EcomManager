@@ -181,4 +181,105 @@ class AllegroSalesChannelTest {
                 () -> channel.updatePrice("222", new java.math.BigDecimal("10.00"), "PLN"));
         verify(client, org.mockito.Mockito.times(1)).patch(eq("access"), eq("/sale/product-offers/222"), anyString());
     }
+
+    private static final String PRODUCT_OFFER = "{\"id\":\"111\",\"category\":{\"id\":\"42\"},"
+            + "\"parameters\":[{\"id\":\"74\",\"valuesIds\":[],\"values\":[\"2015\"],\"rangeValue\":null}],"
+            + "\"sellingMode\":{\"format\":\"BUY_NOW\",\"price\":{\"amount\":\"200.00\",\"currency\":\"PLN\"}}}";
+
+    @Test
+    void sumsCommissionsFromFeePreview() {
+        when(client.get(eq("access"), eq("/sale/product-offers/111"), anyMap()))
+                .thenReturn(new AllegroClient.Probe(200, PRODUCT_OFFER));
+        when(client.post(eq("access"), eq("/pricing/offer-fee-preview"), anyString())).thenReturn(new AllegroClient.Probe(200,
+                "{\"commissions\":[{\"type\":\"commissionFee\",\"fee\":{\"amount\":\"15.72\",\"currency\":\"PLN\"}},"
+                + "{\"type\":\"commissionFeatureFee\",\"fee\":{\"amount\":1.00,\"currency\":\"PLN\"}}],\"quotes\":[]}"));
+
+        var fee = channel.commissionFor("111", new java.math.BigDecimal("157.15"), "PLN");
+
+        org.assertj.core.api.Assertions.assertThat(fee).isEqualByComparingTo("16.72");
+        var body = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(client).post(eq("access"), eq("/pricing/offer-fee-preview"), body.capture());
+        org.assertj.core.api.Assertions.assertThat(body.getValue())
+                .contains("\"category\":{\"id\":\"42\"}")
+                .contains("\"amount\":\"157.15\"")
+                .contains("\"currency\":\"PLN\"")
+                .contains("\"values\":[\"2015\"]");
+    }
+
+    @Test
+    void feePreviewRejectionBecomesChannelException() {
+        when(client.get(eq("access"), eq("/sale/product-offers/111"), anyMap()))
+                .thenReturn(new AllegroClient.Probe(200, PRODUCT_OFFER));
+        when(client.post(eq("access"), eq("/pricing/offer-fee-preview"), anyString())).thenReturn(new AllegroClient.Probe(422,
+                "{\"errors\":[{\"userMessage\":\"Nieprawidłowa kategoria\"}]}"));
+
+        var thrown = org.assertj.core.api.Assertions.catchThrowableOfType(SalesChannelException.class,
+                () -> channel.commissionFor("111", new java.math.BigDecimal("157.15"), "PLN"));
+
+        org.assertj.core.api.Assertions.assertThat(thrown.httpStatus()).isEqualTo(422);
+        org.assertj.core.api.Assertions.assertThat(thrown.getMessage()).contains("Nieprawidłowa kategoria");
+    }
+
+    @Test
+    void feePreviewWithoutCommissionIsAnError() {
+        when(client.get(eq("access"), eq("/sale/product-offers/111"), anyMap()))
+                .thenReturn(new AllegroClient.Probe(200, PRODUCT_OFFER));
+        when(client.post(eq("access"), eq("/pricing/offer-fee-preview"), anyString()))
+                .thenReturn(new AllegroClient.Probe(200, "{\"commissions\":[],\"quotes\":[]}"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> channel.commissionFor("111", new java.math.BigDecimal("157.15"), "PLN"))
+                .isInstanceOf(SalesChannelException.class).hasMessageContaining("prowizj");
+    }
+
+    @Test
+    void endsOfferWithPublicationCommand() {
+        when(client.put(eq("access"), org.mockito.ArgumentMatchers.startsWith("/sale/offer-publication-commands/"),
+                anyString())).thenReturn(new AllegroClient.Probe(201, "{}"));
+
+        channel.endOffer("111");
+
+        var path = org.mockito.ArgumentCaptor.forClass(String.class);
+        var body = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(client).put(eq("access"), path.capture(), body.capture());
+        org.assertj.core.api.Assertions.assertThat(path.getValue()).matches("/sale/offer-publication-commands/[0-9a-f-]{36}");
+        org.assertj.core.api.Assertions.assertThat(body.getValue())
+                .contains("\"action\":\"END\"").contains("\"id\":\"111\"").contains("CONTAINS_OFFERS");
+    }
+
+    @Test
+    void activatesOfferWithPublicationCommand() {
+        when(client.put(eq("access"), org.mockito.ArgumentMatchers.startsWith("/sale/offer-publication-commands/"),
+                anyString())).thenReturn(new AllegroClient.Probe(201, "{}"));
+
+        channel.activateOffer("222");
+
+        var body = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(client).put(eq("access"), anyString(), body.capture());
+        org.assertj.core.api.Assertions.assertThat(body.getValue())
+                .contains("\"action\":\"ACTIVATE\"").contains("\"id\":\"222\"");
+    }
+
+    @Test
+    void publicationCommandRejectionBecomesChannelException() {
+        when(client.put(eq("access"), anyString(), anyString())).thenReturn(new AllegroClient.Probe(422,
+                "{\"errors\":[{\"userMessage\":\"Oferta jest już zakończona\"}]}"));
+
+        var thrown = org.assertj.core.api.Assertions.catchThrowableOfType(SalesChannelException.class,
+                () -> channel.endOffer("111"));
+
+        org.assertj.core.api.Assertions.assertThat(thrown.httpStatus()).isEqualTo(422);
+        org.assertj.core.api.Assertions.assertThat(thrown.getMessage()).contains("Oferta jest już zakończona");
+    }
+
+    @Test
+    void publicationCommandRetriesOnRateLimit() {
+        when(client.put(eq("access"), anyString(), anyString()))
+                .thenReturn(new AllegroClient.Probe(429, "{}"))
+                .thenReturn(new AllegroClient.Probe(201, "{}"));
+
+        channel.endOffer("111");
+
+        verify(client, org.mockito.Mockito.times(2)).put(eq("access"), anyString(), anyString());
+    }
 }

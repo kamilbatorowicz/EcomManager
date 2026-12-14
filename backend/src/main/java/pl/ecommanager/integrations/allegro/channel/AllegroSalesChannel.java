@@ -95,16 +95,111 @@ public class AllegroSalesChannel implements SalesChannel {
     }
 
     /**
+     * Prowizja za sprzedaż oferty po podanej cenie: pobieramy dane oferty (kategoria, parametry), podstawiamy cenę
+     * i pytamy POST /pricing/offer-fee-preview. Zwracana jest suma wszystkich prowizji z odpowiedzi; opłaty za
+     * wystawienie (quotes) nie są prowizją od sprzedaży i są pomijane.
+     */
+    @Override
+    public BigDecimal commissionFor(String externalId, BigDecimal price, String currency) {
+        String token = service.accessToken(AllegroRole.SALES);
+        JsonNode offer = parse(read(token, "/sale/product-offers/" + externalId, "Allegro odrzuciło odczyt oferty"));
+        String categoryId = offer.path("category").path("id").asText("");
+        if (categoryId.isBlank()) {
+            throw new SalesChannelException("Oferta nie ma kategorii, więc nie można sprawdzić prowizji.", null);
+        }
+        ObjectNode request = mapper.createObjectNode();
+        ObjectNode preview = request.putObject("offer");
+        preview.putObject("category").put("id", categoryId);
+        if (offer.path("parameters").isArray()) {
+            preview.set("parameters", offer.get("parameters"));
+        }
+        ObjectNode selling = preview.putObject("sellingMode");
+        selling.put("format", "BUY_NOW");
+        ObjectNode amount = selling.putObject("price");
+        amount.put("amount", price.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+        amount.put("currency", currency);
+        preview.putObject("publication").put("status", "ACTIVE");
+        ObjectNode promotion = preview.putObject("promotion");
+        promotion.put("emphasized", false).put("bold", false).put("highlight", false)
+                .put("departmentPage", false).put("emphasizedHighlightBoldPackage", false);
+
+        AllegroClient.Probe probe;
+        try {
+            probe = client.post(token, "/pricing/offer-fee-preview", request.toString());
+        } catch (RuntimeException e) {
+            throw new SalesChannelException("Nie udało się połączyć z API Allegro.", null);
+        }
+        if (probe.status() != 200) {
+            throw new SalesChannelException("Allegro odrzuciło podgląd prowizji (HTTP " + probe.status() + ")"
+                    + errorDetail(probe.body()) + ".", probe.status());
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        boolean any = false;
+        for (JsonNode commission : parse(probe.body()).path("commissions")) {
+            JsonNode fee = commission.path("fee").path("amount");
+            if (!fee.isMissingNode() && !fee.isNull()) {
+                total = total.add(new BigDecimal(fee.asText()));
+                any = true;
+            }
+        }
+        if (!any) {
+            throw new SalesChannelException("Allegro nie zwróciło prowizji dla tej oferty.", null);
+        }
+        return total;
+    }
+
+    private String read(String token, String path, String failure) {
+        AllegroClient.Probe probe;
+        try {
+            probe = client.get(token, path, new LinkedHashMap<>());
+        } catch (RuntimeException e) {
+            throw new SalesChannelException("Nie udało się połączyć z API Allegro.", null);
+        }
+        if (probe.status() != 200) {
+            throw new SalesChannelException(failure + " (HTTP " + probe.status() + ")" + errorDetail(probe.body())
+                    + ".", probe.status());
+        }
+        return probe.body();
+    }
+
+    /**
      * PATCH z ponowieniami: przy 429, 502-504 i błędach połączenia próbujemy do trzech razy, z rosnącą przerwą.
      * Ponawianie jest bezpieczne, bo wysyłamy konkretną wartość (cena albo stan), a nie zmianę względną.
      * Błędy walidacji (4xx poza 429) nie są ponawiane.
      */
     private void patch(String externalId, ObjectNode body) {
+        send(token -> client.patch(token, "/sale/product-offers/" + externalId, body.toString()),
+                "Allegro odrzuciło zmianę oferty");
+    }
+
+    /** Kończy ofertę (komenda publikacji END). */
+    @Override
+    public void endOffer(String externalId) {
+        publicationCommand(externalId, "END");
+    }
+
+    /** Wznawia ofertę (komenda publikacji ACTIVATE). */
+    @Override
+    public void activateOffer(String externalId) {
+        publicationCommand(externalId, "ACTIVATE");
+    }
+
+    private void publicationCommand(String externalId, String action) {
+        ObjectNode body = mapper.createObjectNode();
+        body.putObject("publication").put("action", action);
+        ObjectNode criteria = body.putArray("offerCriteria").addObject();
+        criteria.put("type", "CONTAINS_OFFERS");
+        criteria.putArray("offers").addObject().put("id", externalId);
+        String path = "/sale/offer-publication-commands/" + java.util.UUID.randomUUID();
+        send(token -> client.put(token, path, body.toString()), "Allegro odrzuciło zmianę publikacji oferty");
+    }
+
+    private void send(java.util.function.Function<String, AllegroClient.Probe> call, String failure) {
         String token = service.accessToken(AllegroRole.SALES);
         for (int attempt = 1; ; attempt++) {
             AllegroClient.Probe probe;
             try {
-                probe = client.patch(token, "/sale/product-offers/" + externalId, body.toString());
+                probe = call.apply(token);
             } catch (RuntimeException e) {
                 if (attempt < MAX_ATTEMPTS) {
                     pause(attempt);
@@ -113,7 +208,7 @@ public class AllegroSalesChannel implements SalesChannel {
                 throw new SalesChannelException("Nie udało się połączyć z API Allegro.", null);
             }
             int status = probe.status();
-            if (status == 200 || status == 202) {
+            if (status == 200 || status == 201 || status == 202) {
                 return;
             }
             boolean retryable = status == 429 || status == 502 || status == 503 || status == 504;
@@ -125,8 +220,8 @@ public class AllegroSalesChannel implements SalesChannel {
                 throw new SalesChannelException(
                         "Allegro ogranicza liczbę zapytań (limit, HTTP 429). Spróbuj ponownie za chwilę.", 429);
             }
-            throw new SalesChannelException("Allegro odrzuciło zmianę oferty (HTTP " + status + ")"
-                    + errorDetail(probe.body()) + ".", status);
+            throw new SalesChannelException(failure + " (HTTP " + status + ")" + errorDetail(probe.body()) + ".",
+                    status);
         }
     }
 

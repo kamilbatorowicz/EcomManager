@@ -71,6 +71,30 @@ public class AllegroClient {
                         new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
     }
 
+    /** PUT z treścią JSON; zwraca także odpowiedzi błędów (np. 422), bez rzucania wyjątku. */
+    public Probe put(String accessToken, String path, String jsonBody) {
+        return client.put().uri(API_URL + path)
+                .header(HttpHeaders.USER_AGENT, properties.userAgent())
+                .header(HttpHeaders.ACCEPT, "application/vnd.allegro.public.v1+json")
+                .headers(headers -> headers.setBearerAuth(accessToken))
+                .contentType(MediaType.parseMediaType("application/vnd.allegro.public.v1+json"))
+                .body(jsonBody)
+                .exchange((request, response) -> new Probe(response.getStatusCode().value(),
+                        new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    /** POST z treścią JSON; zwraca także odpowiedzi błędów (np. 422), bez rzucania wyjątku. */
+    public Probe post(String accessToken, String path, String jsonBody) {
+        return client.post().uri(API_URL + path)
+                .header(HttpHeaders.USER_AGENT, properties.userAgent())
+                .header(HttpHeaders.ACCEPT, "application/vnd.allegro.public.v1+json")
+                .headers(headers -> headers.setBearerAuth(accessToken))
+                .contentType(MediaType.parseMediaType("application/vnd.allegro.public.v1+json"))
+                .body(jsonBody)
+                .exchange((request, response) -> new Probe(response.getStatusCode().value(),
+                        new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
     private TokenResponse token(LinkedMultiValueMap<String, String> form) {
         TokenResponse response = client.post().uri(AUTH_URL + "/token")
                 .header(HttpHeaders.USER_AGENT, properties.userAgent())

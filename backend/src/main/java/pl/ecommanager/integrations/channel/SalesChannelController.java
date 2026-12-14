@@ -7,8 +7,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import pl.ecommanager.catalog.service.ChannelOfferEnding;
 import pl.ecommanager.integrations.allegro.channel.AllegroSalesChannel;
 
 /** Własne oferty w kanałach sprzedaży (na razie Allegro Sandbox). */
@@ -16,14 +19,23 @@ import pl.ecommanager.integrations.allegro.channel.AllegroSalesChannel;
 @RequestMapping("/api/sales-channels/allegro")
 class SalesChannelController {
     private final AllegroSalesChannel channel;
+    private final ChannelOfferEnding ending;
 
-    SalesChannelController(AllegroSalesChannel channel) {
+    SalesChannelController(AllegroSalesChannel channel, ChannelOfferEnding ending) {
         this.channel = channel;
+        this.ending = ending;
     }
 
     @GetMapping("/offers")
     ResponseEntity<List<ChannelOffer>> offers() {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(channel.listOffers());
+    }
+
+    /** Ręczne zakończenie oferty w Allegro (komenda END); nie wymaga, by oferta była powiązana. */
+    @PostMapping("/offers/{externalId}/end")
+    ResponseEntity<Void> end(@PathVariable String externalId) {
+        ending.end(externalId);
+        return ResponseEntity.noContent().build();
     }
 
     @ExceptionHandler(IllegalStateException.class)
