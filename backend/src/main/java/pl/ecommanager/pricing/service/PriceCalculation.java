@@ -19,5 +19,7 @@ public record PriceCalculation(
         BigDecimal price,
         BigDecimal commissionAmount,
         BigDecimal profit,
-        BigDecimal effectiveMarginRate) {
+        BigDecimal effectiveMarginRate,
+        BigDecimal discountRate,
+        boolean discountLimited) {
 }

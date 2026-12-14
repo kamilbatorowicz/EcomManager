@@ -13,6 +13,8 @@ public interface SalesOfferRepository extends JpaRepository<SalesOffer, Long> {
 
     Optional<SalesOffer> findFirstBySupplierOfferId(Long supplierOfferId);
 
+    boolean existsByProductId(Long productId);
+
     @EntityGraph(attributePaths = "supplierOffer")
     List<SalesOffer> findBySupplierOfferId(Long supplierOfferId);
 

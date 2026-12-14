@@ -14,7 +14,9 @@ import pl.ecommanager.catalog.persistence.OfferObservation;
 import pl.ecommanager.catalog.persistence.OfferObservationRepository;
 import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
+import pl.ecommanager.catalog.persistence.SupplierOffer;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
+import pl.ecommanager.catalog.service.SalesOfferParts;
 import pl.ecommanager.fx.service.FxService;
 import pl.ecommanager.pricing.model.PriceBasis;
 import pl.ecommanager.pricing.model.Rounding;
@@ -56,10 +58,12 @@ public class PriceRuleService {
     private final PriceCalculator calculator;
     private final FxService fx;
     private final TransactionTemplate tx;
+    private final SalesOfferParts parts;
 
     public PriceRuleService(PriceRuleRepository rules, PriceDefaultsRepository defaultsRepository,
             SalesOfferRepository salesOffers, OfferObservationRepository observations, PriceCalculator calculator,
-            FxService fx, TransactionTemplate tx) {
+            FxService fx, TransactionTemplate tx, SalesOfferParts parts) {
+        this.parts = parts;
         this.fx = fx;
         this.rules = rules;
         this.defaultsRepository = defaultsRepository;
@@ -166,11 +170,23 @@ public class PriceRuleService {
                 var supplier = offer.getSupplierOffer();
                 BigDecimal purchase = o.calculation() != null ? o.calculation().purchasePrice() : null;
                 return new Row(offer.getId(), offer.getChannel() == null ? null : offer.getChannel().name(), offer.getExternalId(), offer.getTitle(),
-                        supplier == null ? null : supplier.getId(), supplier == null ? null : supplier.getTitle(),
+                        supplier == null ? null : supplier.getId(),
+                        supplier != null ? supplier.getTitle() : bundleLabel(offer),
                         offer.getCurrency(), offer.getLastPrice(), purchase, o.calculation(),
                         overrides != null && overrides.hasAnyValue(), o.calculationError(), o.fx());
             }).toList();
         });
+    }
+
+    /** Opis składu zestawu do listy; zwykłe powiązanie nie ma opisu (null). */
+    private String bundleLabel(SalesOffer offer) {
+        List<SalesOfferParts.Part> sources = parts.of(offer);
+        if (sources.size() < 2) {
+            return null;
+        }
+        return "Zestaw: " + sources.stream().map(p -> (p.supplier().getTitle() == null
+                ? "oferta #" + p.supplier().getId() : p.supplier().getTitle()) + " × " + p.quantity())
+                .collect(java.util.stream.Collectors.joining(" + "));
     }
 
     // ---- wyliczenie ----
@@ -182,47 +198,62 @@ public class PriceRuleService {
             return new Overview(overrides, defaults, effective, null,
                     "Ustaw marżę i prowizję: globalnie albo dla tego produktu.", current, null, null);
         }
-        OfferObservation purchase = latestPrice(offer);
-        if (purchase == null) {
+        // Koszt zakupu to suma (cena składnika x ilość); zwykłe powiązanie ma jeden składnik o ilości 1.
+        List<SalesOfferParts.Part> sources = parts.of(offer);
+        BigDecimal purchasePrice = BigDecimal.ZERO;
+        Instant observedAt = null;
+        FxInfo conversion = null;
+        for (SalesOfferParts.Part part : sources) {
+            OfferObservation purchase = latestPrice(part.supplier());
+            if (purchase == null) {
+                return new Overview(overrides, defaults, effective, null, sources.size() == 1
+                        ? "Brak aktualnej ceny dostawcy. Odśwież ofertę źródłową."
+                        : "Brak aktualnej ceny składnika „" + part.supplier().getTitle()
+                                + "”. Odśwież ofertę źródłową.", current, null, null);
+            }
+            if (observedAt == null || purchase.getObservedAt().isBefore(observedAt)) {
+                observedAt = purchase.getObservedAt();
+            }
+            BigDecimal unit = purchase.getPrice();
+            String from = purchase.getCurrency();
+            if (from != null && !from.equals(offer.getCurrency())) {
+                if (!"PLN".equals(offer.getCurrency())) {
+                    return new Overview(overrides, defaults, effective, null, "Waluta dostawcy (" + from
+                            + ") różni się od waluty oferty (" + offer.getCurrency()
+                            + "). Przeliczamy tylko obce waluty na złote.", current, observedAt, null);
+                }
+                try {
+                    FxService.Quote quote = fx.quote(from);
+                    if (sources.size() == 1) {
+                        conversion = new FxInfo(quote.currency(), quote.rate(), quote.effectiveDate(),
+                                purchase.getPrice());
+                    }
+                    unit = purchase.getPrice().multiply(quote.rate()).setScale(2, RoundingMode.HALF_UP);
+                } catch (IllegalStateException e) {
+                    return new Overview(overrides, defaults, effective, null, e.getMessage(), current, observedAt,
+                            null);
+                }
+            }
+            purchasePrice = purchasePrice.add(unit.multiply(BigDecimal.valueOf(part.quantity())));
+        }
+        if (sources.isEmpty()) {
             return new Overview(overrides, defaults, effective, null,
                     "Brak aktualnej ceny dostawcy. Odśwież ofertę źródłową.", current, null, null);
-        }
-        BigDecimal purchasePrice = purchase.getPrice();
-        FxInfo conversion = null;
-        String from = purchase.getCurrency();
-        if (from != null && !from.equals(offer.getCurrency())) {
-            if (!"PLN".equals(offer.getCurrency())) {
-                return new Overview(overrides, defaults, effective, null, "Waluta dostawcy (" + from
-                        + ") różni się od waluty oferty (" + offer.getCurrency()
-                        + "). Przeliczamy tylko obce waluty na złote.", current, purchase.getObservedAt(), null);
-            }
-            try {
-                FxService.Quote quote = fx.quote(from);
-                conversion = new FxInfo(quote.currency(), quote.rate(), quote.effectiveDate(), purchase.getPrice());
-                purchasePrice = purchase.getPrice().multiply(quote.rate()).setScale(2, RoundingMode.HALF_UP);
-            } catch (IllegalStateException e) {
-                return new Overview(overrides, defaults, effective, null, e.getMessage(), current,
-                        purchase.getObservedAt(), null);
-            }
         }
         try {
             PriceCalculation calculation = calculator.calculate(new PriceCalculator.Input(purchasePrice,
                     effective.additionalCosts(), effective.marginRate(), effective.commissionRate(),
-                    effective.floorPrice(), effective.rounding(), effective.priceBasis()));
-            return new Overview(overrides, defaults, effective, calculation, null, current,
-                    purchase.getObservedAt(), conversion);
+                    effective.floorPrice(), effective.rounding(), effective.priceBasis(), offer.getBundleDiscountRate()));
+            return new Overview(overrides, defaults, effective, calculation, null, current, observedAt, conversion);
         } catch (IllegalArgumentException e) {
-            return new Overview(overrides, defaults, effective, null, e.getMessage(), current,
-                    purchase.getObservedAt(), conversion);
+            return new Overview(overrides, defaults, effective, null, e.getMessage(), current, observedAt,
+                    conversion);
         }
     }
 
     /** Ostatnia obserwacja z ceną; nowsza obserwacja bez ceny (np. oferta usunięta) unieważnia wcześniejszą. */
-    private OfferObservation latestPrice(SalesOffer offer) {
-        if (offer.getSupplierOffer() == null) {
-            return null;
-        }
-        return observations.findFirstBySupplierOfferIdOrderByObservedAtDesc(offer.getSupplierOffer().getId())
+    private OfferObservation latestPrice(SupplierOffer supplier) {
+        return observations.findFirstBySupplierOfferIdOrderByObservedAtDesc(supplier.getId())
                 .filter(o -> o.getStatus() == ObservationStatus.OK && o.getPrice() != null).orElse(null);
     }
 

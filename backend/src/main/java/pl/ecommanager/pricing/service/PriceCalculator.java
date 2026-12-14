@@ -20,7 +20,12 @@ public class PriceCalculator {
     private static final BigDecimal MAX_AMOUNT = new BigDecimal("1000000000");
 
     public record Input(BigDecimal purchasePrice, BigDecimal additionalCosts, BigDecimal marginRate,
-            BigDecimal commissionRate, BigDecimal floorPrice, Rounding rounding, PriceBasis priceBasis) {
+            BigDecimal commissionRate, BigDecimal floorPrice, Rounding rounding, PriceBasis priceBasis,
+            BigDecimal discountRate) {
+        public Input(BigDecimal purchasePrice, BigDecimal additionalCosts, BigDecimal marginRate,
+                BigDecimal commissionRate, BigDecimal floorPrice, Rounding rounding, PriceBasis priceBasis) {
+            this(purchasePrice, additionalCosts, marginRate, commissionRate, floorPrice, rounding, priceBasis, null);
+        }
     }
 
     public PriceCalculation calculate(Input in) {
@@ -31,6 +36,10 @@ public class PriceCalculator {
         Rounding rounding = in.rounding() == null ? Rounding.NONE : in.rounding();
         PriceBasis basis = in.priceBasis() == null ? PriceBasis.GROSS : in.priceBasis();
         BigDecimal floor = in.floorPrice();
+        BigDecimal discount = in.discountRate() == null ? BigDecimal.ZERO : in.discountRate();
+        if (discount.signum() < 0 || discount.compareTo(ONE) >= 0) {
+            throw new IllegalArgumentException("Rabat musi mieścić się od 0% do mniej niż 100%.");
+        }
 
         if (purchase.signum() <= 0) {
             throw new IllegalArgumentException("Cena zakupu musi być dodatnia.");
@@ -57,6 +66,14 @@ public class PriceCalculator {
         BigDecimal raw = cost.divide(divisor, 2, RoundingMode.CEILING);
 
         BigDecimal price = raw;
+        boolean discountLimited = false;
+        if (discount.signum() > 0) {
+            // Rabat obniża cenę, ale nigdy poniżej progu opłacalności: cena, po której po prowizji nie ma straty.
+            BigDecimal discounted = raw.multiply(ONE.subtract(discount)).setScale(2, RoundingMode.CEILING);
+            BigDecimal breakEven = cost.divide(ONE.subtract(commission), 2, RoundingMode.CEILING);
+            discountLimited = discounted.compareTo(breakEven) < 0;
+            price = discountLimited ? breakEven : discounted;
+        }
         boolean floorApplied = false;
         if (floor != null && price.compareTo(floor) < 0) {
             price = floor.setScale(2, RoundingMode.CEILING);
@@ -72,7 +89,7 @@ public class PriceCalculator {
                 : profit.divide(price, 4, RoundingMode.HALF_UP);
         return new PriceCalculation(purchase, additional, cost, commission, margin, raw,
                 floor == null ? null : floor.setScale(2, RoundingMode.CEILING), floorApplied, rounding, basis,
-                price, commissionAmount, profit, effectiveMargin);
+                price, commissionAmount, profit, effectiveMargin, discount, discountLimited);
     }
 
     /** Najmniejsza cena postaci n,99, która nie jest niższa od podanej (np. 130,00 -> 130,99; 129,99 -> 129,99). */

@@ -11,6 +11,7 @@ import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.persistence.StockPush;
 import pl.ecommanager.catalog.persistence.StockPushRepository;
+import pl.ecommanager.catalog.persistence.SupplierOffer;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannelException;
 
@@ -23,11 +24,13 @@ public class StockPushService {
     private final StockPushRepository pushes;
     private final TransactionTemplate tx;
     private final ObservationFreshness freshness;
+    private final SalesOfferParts parts;
 
     public StockPushService(SalesChannel channel, SalesOfferRepository salesOffers,
             OfferObservationRepository observations, StockPushRepository pushes, TransactionTemplate tx,
-            ObservationFreshness freshness) {
+            ObservationFreshness freshness, SalesOfferParts parts) {
         this.freshness = freshness;
+        this.parts = parts;
         this.channel = channel;
         this.salesOffers = salesOffers;
         this.observations = observations;
@@ -71,13 +74,30 @@ public class StockPushService {
         return pushes.findTop50BySalesOfferIdOrderByIdDesc(salesOfferId);
     }
 
+    /**
+     * Stan, jaki oferta powinna mieć: dla zestawu najmniejsza całkowita liczba kompletów, jaką pozwalają złożyć
+     * składniki (min z stanów podzielonych przez ilości). Brakujący składnik daje 0.
+     */
+    public int desiredQuantity(SalesOffer offer) {
+        return quantityFor(offer);
+    }
+
     private int quantityFor(SalesOffer offer) {
-        if (offer.getSupplierOffer() == null) {
+        List<SalesOfferParts.Part> sources = parts.of(offer);
+        if (sources.isEmpty()) {
             throw new IllegalStateException("Oferta nie jest powiązana z ofertą źródłową.");
         }
-        freshness.require(offer.getSupplierOffer().getLastObservedAt());
+        int result = Integer.MAX_VALUE;
+        for (SalesOfferParts.Part part : sources) {
+            freshness.require(part.supplier().getLastObservedAt());
+            result = Math.min(result, wantedQuantity(part.supplier()) / part.quantity());
+        }
+        return result;
+    }
+
+    private int wantedQuantity(SupplierOffer supplier) {
         OfferObservation last = observations
-                .findFirstBySupplierOfferIdOrderByObservedAtDesc(offer.getSupplierOffer().getId())
+                .findFirstBySupplierOfferIdOrderByObservedAtDesc(supplier.getId())
                 .orElseThrow(() -> new IllegalStateException("Brak odczytu oferty źródłowej. Odśwież ofertę źródłową."));
         if (last.getStatus() == ObservationStatus.NOT_FOUND || last.getStatus() == ObservationStatus.UNAVAILABLE) {
             return 0;

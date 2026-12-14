@@ -15,6 +15,11 @@ public class StockPush {
     public static final String SUCCESS = "SUCCESS";
     public static final String FAILED = "FAILED";
 
+    /** Rodzaj wysyłki: stan magazynowy, zakończenie oferty albo jej wznowienie. */
+    public static final String QUANTITY = "QUANTITY";
+    public static final String END = "END";
+    public static final String ACTIVATE = "ACTIVATE";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -33,6 +38,9 @@ public class StockPush {
     private String error;
 
     @Column(nullable = false)
+    private String action = QUANTITY;
+
+    @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
     public Long getId() {
@@ -45,6 +53,14 @@ public class StockPush {
 
     public void setSalesOfferId(Long salesOfferId) {
         this.salesOfferId = salesOfferId;
+    }
+
+    public String getAction() {
+        return action;
+    }
+
+    public void setAction(String action) {
+        this.action = action;
     }
 
     public Integer getPreviousQuantity() {

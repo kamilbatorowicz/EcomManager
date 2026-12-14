@@ -10,6 +10,7 @@ import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.service.ObservationFreshness;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
+import pl.ecommanager.catalog.service.SalesOfferParts;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannelException;
 import pl.ecommanager.pricing.persistence.PricePush;
@@ -24,9 +25,11 @@ public class PricePushService {
     private final PricePushRepository pushes;
     private final TransactionTemplate tx;
     private final ObservationFreshness freshness;
+    private final SalesOfferParts parts;
 
     public PricePushService(PriceRuleService prices, SalesChannel channel, SalesOfferRepository salesOffers,
-            PricePushRepository pushes, TransactionTemplate tx, ObservationFreshness freshness) {
+            PricePushRepository pushes, TransactionTemplate tx, ObservationFreshness freshness, SalesOfferParts parts) {
+        this.parts = parts;
         this.freshness = freshness;
         this.prices = prices;
         this.channel = channel;
@@ -56,7 +59,11 @@ public class PricePushService {
         }
         SalesOffer linked = tx.execute(status -> salesOffers.findById(salesOfferId)
                 .orElseThrow(() -> new SalesOfferNotFoundException(salesOfferId)));
-        freshness.require(linked.getSupplierOffer() == null ? null : linked.getSupplierOffer().getLastObservedAt());
+        var sources = parts.of(linked);
+        if (sources.isEmpty()) {
+            freshness.require(null);
+        }
+        sources.forEach(part -> freshness.require(part.supplier().getLastObservedAt()));
         BigDecimal price = overview.calculation().price().setScale(2, RoundingMode.HALF_UP);
         if (onlyIfChanged && linked.getLastPrice() != null && linked.getLastPrice().compareTo(price) == 0) {
             return java.util.Optional.empty();

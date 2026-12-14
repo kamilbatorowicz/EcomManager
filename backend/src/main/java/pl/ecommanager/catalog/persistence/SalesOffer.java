@@ -56,6 +56,51 @@ public class SalesOffer {
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
+    // Zestawy: wznawianie oferty zakończonej przez system.
+    @Column(nullable = false)
+    private boolean autoResume;
+
+    @Column(nullable = false)
+    private int resumeStreak;
+
+    @Column(nullable = false)
+    private boolean endedBySystem;
+
+    @Column(nullable = false, precision = 5, scale = 4)
+    private java.math.BigDecimal bundleDiscountRate = java.math.BigDecimal.ZERO;
+
+    public java.math.BigDecimal getBundleDiscountRate() {
+        return bundleDiscountRate;
+    }
+
+    public void setBundleDiscountRate(java.math.BigDecimal bundleDiscountRate) {
+        this.bundleDiscountRate = bundleDiscountRate;
+    }
+
+    public boolean isAutoResume() {
+        return autoResume;
+    }
+
+    public void setAutoResume(boolean autoResume) {
+        this.autoResume = autoResume;
+    }
+
+    public int getResumeStreak() {
+        return resumeStreak;
+    }
+
+    public void setResumeStreak(int resumeStreak) {
+        this.resumeStreak = resumeStreak;
+    }
+
+    public boolean isEndedBySystem() {
+        return endedBySystem;
+    }
+
+    public void setEndedBySystem(boolean endedBySystem) {
+        this.endedBySystem = endedBySystem;
+    }
+
     public Long getId() {
         return id;
     }

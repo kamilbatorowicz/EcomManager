@@ -101,4 +101,59 @@ class PriceCalculatorTest {
         assertThrows(IllegalArgumentException.class,
                 () -> calculator.calculate(new Input(null, d("0"), d("0.1"), d("0.1"), null, Rounding.NONE, null)));
     }
+
+    private PriceCalculation withDiscount(String purchase, String margin, String commission, String discount,
+            String floor, Rounding rounding) {
+        return calculator.calculate(new Input(d(purchase), d("0"), d(margin), d(commission),
+                floor == null ? null : d(floor), rounding, PriceBasis.GROSS, d(discount)));
+    }
+
+    @Test
+    void discountLowersPriceAndKeepsProfitAboveBreakEven() {
+        // K = 100; 100 / (1 - 0.10 - 0.20) = 142,86; rabat 5% -> 135,72 (w górę); próg bez straty: 100 / 0,9 = 111,12
+        PriceCalculation r = withDiscount("100.00", "0.20", "0.10", "0.05", null, Rounding.NONE);
+        assertEquals(d("142.86"), r.rawPrice());
+        assertEquals(d("135.72"), r.price());
+        assertEquals(d("0.05"), r.discountRate());
+        assertFalse(r.discountLimited());
+        assertTrue(r.profit().signum() > 0);
+    }
+
+    @Test
+    void discountIsLimitedAtBreakEvenSoNoLossIsPossible() {
+        // rabat 50% dałby 71,43, ale próg bez straty to 100 / 0,9 = 111,12 (prowizja 10%)
+        PriceCalculation r = withDiscount("100.00", "0.20", "0.10", "0.50", null, Rounding.NONE);
+        assertEquals(d("111.12"), r.price());
+        assertTrue(r.discountLimited());
+        assertTrue(r.profit().signum() >= 0);
+    }
+
+    @Test
+    void zeroDiscountChangesNothing() {
+        PriceCalculation plain = calc("100.00", "0.00", "0.20", "0.10", null, Rounding.NONE);
+        PriceCalculation zero = withDiscount("100.00", "0.20", "0.10", "0", null, Rounding.NONE);
+        assertEquals(plain.price(), zero.price());
+        assertFalse(zero.discountLimited());
+    }
+
+    @Test
+    void floorPriceStillWinsOverDiscount() {
+        PriceCalculation r = withDiscount("100.00", "0.20", "0.10", "0.10", "140.00", Rounding.NONE);
+        assertEquals(d("140.00"), r.price());
+        assertTrue(r.floorApplied());
+    }
+
+    @Test
+    void discountWorksWithRoundingTo99() {
+        PriceCalculation r = withDiscount("100.00", "0.20", "0.10", "0.05", null, Rounding.X_99);
+        assertEquals(d("135.99"), r.price());
+    }
+
+    @Test
+    void rejectsDiscountOutsideZeroToBelowOne() {
+        for (String bad : new String[] {"-0.01", "1", "1.5"}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> withDiscount("100.00", "0.20", "0.10", bad, null, Rounding.NONE));
+        }
+    }
 }

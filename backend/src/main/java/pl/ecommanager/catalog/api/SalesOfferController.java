@@ -13,10 +13,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import pl.ecommanager.catalog.persistence.SalesOffer;
+import pl.ecommanager.catalog.persistence.SalesOfferComponent;
 import pl.ecommanager.catalog.persistence.StockPush;
+import pl.ecommanager.catalog.service.BundleService;
 import pl.ecommanager.catalog.service.ChannelOfferNotFoundException;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
 import pl.ecommanager.catalog.service.SalesOfferService;
@@ -30,36 +33,85 @@ class SalesOfferController {
     record LinkRequest(Long supplierOfferId, String externalId) {
     }
 
+    record BundleRequest(String externalId, List<SalesOfferService.ComponentRequest> components,
+            BigDecimal discountRate) {
+    }
+
+    record AutoResumeRequest(boolean enabled) {
+    }
+
+    record DiscountRequest(BigDecimal rate) {
+    }
+
+    record ComponentView(Long supplierOfferId, String title, int quantity) {
+        static ComponentView of(SalesOfferComponent c) {
+            return new ComponentView(c.getSupplierOffer().getId(), c.getSupplierOffer().getTitle(), c.getQuantity());
+        }
+    }
+
     record SalesOfferView(Long id, String channel, String externalId, String title, String currency, String status,
-            BigDecimal lastPrice, Integer lastQuantity, Long supplierOfferId, String supplierTitle) {
-        static SalesOfferView of(SalesOffer o) {
+            BigDecimal lastPrice, Integer lastQuantity, Long supplierOfferId, String supplierTitle,
+            List<ComponentView> components, boolean autoResume, boolean endedBySystem,
+            BigDecimal discountRate) {
+        static SalesOfferView of(SalesOffer o, List<SalesOfferComponent> components) {
             var supplier = o.getSupplierOffer();
             return new SalesOfferView(o.getId(), o.getChannel().name(), o.getExternalId(), o.getTitle(),
                     o.getCurrency(), o.getStatus().name(), o.getLastPrice(), o.getLastQuantity(),
-                    supplier == null ? null : supplier.getId(), supplier == null ? null : supplier.getTitle());
+                    supplier == null ? null : supplier.getId(), supplier == null ? null : supplier.getTitle(),
+                    components.stream().map(ComponentView::of).toList(), o.isAutoResume(), o.isEndedBySystem(),
+                    o.getBundleDiscountRate());
         }
     }
 
     record StockPushView(Long id, Integer previousQuantity, int quantity, String status, String error,
-            Instant createdAt) {
+            Instant createdAt, String action) {
         static StockPushView of(StockPush p) {
             return new StockPushView(p.getId(), p.getPreviousQuantity(), p.getQuantity(), p.getStatus(),
-                    p.getError(), p.getCreatedAt());
+                    p.getError(), p.getCreatedAt(), p.getAction());
         }
     }
 
     private final SalesOfferService service;
     private final StockPushService stock;
+    private final BundleService bundles;
 
-    SalesOfferController(SalesOfferService service, StockPushService stock) {
+    SalesOfferController(SalesOfferService service, StockPushService stock, BundleService bundles) {
         this.service = service;
         this.stock = stock;
+        this.bundles = bundles;
+    }
+
+    private SalesOfferView view(SalesOffer offer) {
+        return SalesOfferView.of(offer, service.components(offer.getId()));
+    }
+
+    @PostMapping("/bundle")
+    ResponseEntity<SalesOfferView> createBundle(@RequestBody BundleRequest request) {
+        var offer = service.createBundle(request.externalId(),
+                request.components() == null ? List.of() : request.components(), request.discountRate());
+        return ResponseEntity.status(HttpStatus.CREATED).body(view(offer));
+    }
+
+    /** Ręczne wznowienie zestawu zakończonego z powodu braku składnika. */
+    @PostMapping("/{id}/resume")
+    StockPushView resume(@PathVariable Long id) {
+        return StockPushView.of(bundles.resume(id));
+    }
+
+    @PutMapping("/{id}/discount")
+    SalesOfferView discount(@PathVariable Long id, @RequestBody DiscountRequest request) {
+        return view(bundles.setDiscount(id, request.rate()));
+    }
+
+    @PutMapping("/{id}/auto-resume")
+    SalesOfferView autoResume(@PathVariable Long id, @RequestBody AutoResumeRequest request) {
+        return view(bundles.setAutoResume(id, request.enabled()));
     }
 
     /** Wysyła do kanału stan magazynowy z ostatniego odczytu oferty źródłowej. */
     @PostMapping("/{id}/push-quantity")
     StockPushView pushQuantity(@PathVariable Long id) {
-        return StockPushView.of(stock.pushQuantity(id));
+        return StockPushView.of(bundles.pushQuantity(id));
     }
 
     @GetMapping("/{id}/stock-pushes")
@@ -74,12 +126,14 @@ class SalesOfferController {
         }
         var result = service.link(request.supplierOfferId(), request.externalId());
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
-                .body(SalesOfferView.of(result.offer()));
+                .body(view(result.offer()));
     }
 
     @GetMapping
     List<SalesOfferView> list() {
-        return service.list().stream().map(SalesOfferView::of).toList();
+        var components = service.componentsByOffer();
+        return service.list().stream()
+                .map(o -> SalesOfferView.of(o, components.getOrDefault(o.getId(), List.of()))).toList();
     }
 
     @DeleteMapping("/{id}")
