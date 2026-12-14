@@ -9,7 +9,10 @@ import org.springframework.stereotype.Component;
 public class SyncSettings {
     private volatile boolean enabled;
     private volatile boolean autoPush;
-    private final int intervalMinutes;
+    public static final int MIN_INTERVAL_SECONDS = 10;
+    public static final int MAX_INTERVAL_SECONDS = 86_400;
+
+    private volatile int intervalSeconds;
     private volatile Instant lastRunAt;
 
     public SyncSettings(@Value("${sync.enabled:false}") boolean enabled,
@@ -17,7 +20,7 @@ public class SyncSettings {
             @Value("${sync.interval-minutes:30}") int intervalMinutes) {
         this.enabled = enabled;
         this.autoPush = autoPush;
-        this.intervalMinutes = Math.max(1, intervalMinutes);
+        this.intervalSeconds = Math.max(1, intervalMinutes) * 60;
     }
 
     public boolean enabled() {
@@ -28,8 +31,17 @@ public class SyncSettings {
         return autoPush;
     }
 
-    public int intervalMinutes() {
-        return intervalMinutes;
+    public int intervalSeconds() {
+        return intervalSeconds;
+    }
+
+    /** Zmienia odstęp między przebiegami; poza dopuszczalnym zakresem rzuca IllegalArgumentException. */
+    public void updateInterval(int seconds) {
+        if (seconds < MIN_INTERVAL_SECONDS || seconds > MAX_INTERVAL_SECONDS) {
+            throw new IllegalArgumentException("Odstęp synchronizacji musi mieścić się między "
+                    + MIN_INTERVAL_SECONDS + " sekundami a dobą (" + MAX_INTERVAL_SECONDS + " s).");
+        }
+        this.intervalSeconds = seconds;
     }
 
     public Instant lastRunAt() {

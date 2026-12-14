@@ -8,7 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Co minutę sprawdza, czy synchronizacja jest włączona i czy minął interwał od ostatniego przebiegu. */
+/** Co kilka sekund sprawdza, czy synchronizacja jest włączona i czy minął interwał od ostatniego przebiegu. */
 @Component
 @ConditionalOnProperty(name = "sync.scheduler.enabled", havingValue = "true")
 class SyncScheduler {
@@ -21,13 +21,13 @@ class SyncScheduler {
         this.settings = settings;
     }
 
-    @Scheduled(initialDelayString = "${sync.tick-ms:60000}", fixedDelayString = "${sync.tick-ms:60000}")
+    @Scheduled(initialDelayString = "${sync.tick-ms:5000}", fixedDelayString = "${sync.tick-ms:5000}")
     void tick() {
         if (!settings.enabled()) {
             return;
         }
         Instant last = settings.lastRunAt();
-        if (last != null && Duration.between(last, Instant.now()).compareTo(Duration.ofMinutes(settings.intervalMinutes())) < 0) {
+        if (last != null && Duration.between(last, Instant.now()).compareTo(Duration.ofSeconds(settings.intervalSeconds())) < 0) {
             return;
         }
         try {

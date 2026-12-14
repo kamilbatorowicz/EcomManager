@@ -8,8 +8,10 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import pl.ecommanager.catalog.model.SalesOfferStatus;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.persistence.SupplierOffer;
+import pl.ecommanager.catalog.service.BundleService;
 import pl.ecommanager.catalog.service.RefreshOutcome;
 import pl.ecommanager.catalog.service.StockPushService;
 import pl.ecommanager.catalog.service.SupplierOfferService;
@@ -27,9 +29,9 @@ import pl.ecommanager.pricing.service.PricePushService;
 @Service
 public class SyncService {
     public record Result(boolean skipped, int refreshed, int changed, int unavailable, int errors, int pricesSent,
-            int stocksSent, int pushSkipped, String message) {
+            int stocksSent, int pushSkipped, int bundlesEnded, int bundlesResumed, String message) {
         static Result skipped(String message) {
-            return new Result(true, 0, 0, 0, 0, 0, 0, 0, message);
+            return new Result(true, 0, 0, 0, 0, 0, 0, 0, 0, 0, message);
         }
     }
 
@@ -37,12 +39,14 @@ public class SyncService {
     private final SalesOfferRepository salesOffers;
     private final PricePushService prices;
     private final StockPushService stock;
+    private final BundleService bundles;
     private final SyncExecutionRepository executions;
     private final SyncSettings settings;
     private final AtomicBoolean running = new AtomicBoolean();
 
     public SyncService(SupplierOfferService supplierOffers, SalesOfferRepository salesOffers, PricePushService prices,
-            StockPushService stock, SyncExecutionRepository executions, SyncSettings settings) {
+            StockPushService stock, BundleService bundles, SyncExecutionRepository executions, SyncSettings settings) {
+        this.bundles = bundles;
         this.supplierOffers = supplierOffers;
         this.salesOffers = salesOffers;
         this.prices = prices;
@@ -92,6 +96,8 @@ public class SyncService {
         int pricesSent = 0;
         int stocksSent = 0;
         int pushSkipped = 0;
+        int bundlesEnded = 0;
+        int bundlesResumed = 0;
         List<String> problems = new ArrayList<>();
         Set<Long> toPush = new LinkedHashSet<>();
 
@@ -115,6 +121,10 @@ public class SyncService {
         if (doPush) {
             for (Long supplierId : toPush) {
                 for (var sales : salesOffers.findBySupplierOfferId(supplierId)) {
+                    // Ofertę zakończoną ręcznie zostawiamy w spokoju: wysyłka do zakończonej oferty kończy się błędem.
+                    if (sales.getStatus() == SalesOfferStatus.CLOSED) {
+                        continue;
+                    }
                     try {
                         if (prices.pushPriceIfChanged(sales.getId()).isPresent()) {
                             pricesSent++;
@@ -139,6 +149,25 @@ public class SyncService {
             }
         }
 
+        if (doPush) {
+            // Zestawy obsługujemy w każdym przebiegu, bo wznowienie wymaga kilku kolejnych sprawdzeń.
+            for (Long bundleId : bundles.bundleIds()) {
+                try {
+                    var outcome = bundles.sync(bundleId);
+                    bundlesEnded += outcome.ended() ? 1 : 0;
+                    bundlesResumed += outcome.resumed() ? 1 : 0;
+                    pricesSent += outcome.priceSent() ? 1 : 0;
+                    stocksSent += outcome.stockSent() ? 1 : 0;
+                    pushSkipped += outcome.held() ? 1 : 0;
+                } catch (IllegalStateException e) {
+                    pushSkipped++;
+                } catch (SalesChannelException e) {
+                    errors++;
+                    problems.add("zestaw #" + bundleId + ": " + e.getMessage());
+                }
+            }
+        }
+
         StringBuilder message = new StringBuilder("Odświeżono ").append(refreshed).append(" ofert (zmiany: ")
                 .append(changed).append(", niedostępne: ").append(unavailable).append(", błędy: ").append(errors)
                 .append(")");
@@ -147,6 +176,10 @@ public class SyncService {
             if (pushSkipped > 0) {
                 message.append(", wstrzymane: ").append(pushSkipped);
             }
+            if (bundlesEnded > 0 || bundlesResumed > 0) {
+                message.append("; zestawy zakończone: ").append(bundlesEnded).append(", wznowione: ")
+                        .append(bundlesResumed);
+            }
         } else {
             message.append("; bez wysyłki na Allegro");
         }
@@ -154,7 +187,7 @@ public class SyncService {
             message.append(". ").append(String.join("; ", problems));
         }
         return new Result(false, refreshed, changed, unavailable, errors, pricesSent, stocksSent, pushSkipped,
-                message.length() > 500 ? message.substring(0, 500) : message.toString());
+                bundlesEnded, bundlesResumed, message.length() > 500 ? message.substring(0, 500) : message.toString());
     }
 
     private void finish(SyncExecution exec, ExecutionStatus status, String message) {

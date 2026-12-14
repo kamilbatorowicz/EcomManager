@@ -35,6 +35,9 @@ import pl.ecommanager.integrations.channel.ChannelOffer;
     "allegro.user-agent=EcomManager/test",
     "allegro.token-encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     "allegro.refresh-delay-ms=86400000",
+    "sync.interval-minutes=30",
+    "sync.enabled=false",
+    "sync.auto-push=false",
     "supplier.mock=true"
 })
 @AutoConfigureMockMvc
