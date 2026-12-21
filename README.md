@@ -1,205 +1,121 @@
 # EcomManager
 
-System webowy do automatyzacji sprzedaży wielokanałowej (Omnichannel), dynamicznego ustalania cen, tworzenia zestawów i prognozowania zapasów. Projekt realizowany w ramach pracy inżynierskiej.
+System webowy do automatyzacji sprzedaży wielokanałowej w modelu dropshippingu: odczytuje oferty dostawcy, wylicza cenę według reguł biznesowych, aktualizuje własne oferty na Allegro, prowadzi zestawy, prognozuje wyczerpanie zapasu u dostawcy i wysyła powiadomienia e-mail. Projekt realizowany w ramach pracy inżynierskiej. Szczegóły techniczne, algorytmy i wyniki opisuje [dokumentacja pracy](docs/dokumentacja.md).
 
-## Cel projektu
+## Cel i przepływ
 
-Aplikacja ma monitorować oferty dostawców na podstawie adresów URL, przeliczać ceny zgodnie z regułami biznesowymi i aktualizować oferty we własnych kanałach sprzedaży. Celem jest ograniczenie ręcznych aktualizacji oraz ryzyka sprzedaży towaru, którego nie można już dostarczyć.
+Aplikacja ogranicza ręczne aktualizacje ofert i ryzyko sprzedaży towaru, którego dostawca już nie ma. Dostawcą jest oferta na innym koncie Allegro Sandbox. Własne oferty zakładasz ręcznie na koncie sprzedażowym.
 
-Docelowy przepływ:
+1. Dodajesz link do oferty dostawcy. System odczytuje cenę, stan, dostępność, EAN i czas realizacji i zapisuje historię zmian.
+2. Wiążesz ofertę dostawcy ze swoją ofertą na Allegro (pojedynczo albo jako zestaw z kilku źródeł) i ustalasz regułę ceny.
+3. System wylicza cenę i wysyła cenę oraz stan na Allegro, ręcznie albo automatycznie po synchronizacji w tle.
+4. Sprzedane, a jeszcze niekupione u dostawcy sztuki rezerwują jego stan, żeby nie sprzedać więcej, niż można kupić.
+5. Prognoza pokazuje, na ile dni starczy zapasu u dostawcy, a przy wysokim ryzyku braku przychodzi e-mail.
 
-1. Użytkownik wkleja link do produktu dostawcy.
-2. System rozpoznaje platformę i pobiera dane oferty.
-3. Użytkownik przypisuje produkt do oferty sprzedażowej i ustala regułę ceny.
-4. Aplikacja wylicza cenę i aktualizuje ofertę w kanale docelowym.
-5. Zadania cykliczne odświeżają dane, zapisując historię wyników i błędów.
+## Stan projektu
 
-## Aktualny stan i MVP
+Działa pełny przepływ dla Allegro Sandbox: źródło, powiązanie, cena, wysyłka ceny i stanu, zestawy, synchronizacja w tle, prognozy, rezerwacje i powiadomienia. Część funkcji jest sprawdzona tylko automatycznymi testami z atrapą API (import zamówień i rezerwacja, kończenie i wznawianie ofert). Pełną listę zadań i ich stan (`[x]`, `[~]`, `[ ]`) zawiera [PLAN.md](PLAN.md). Kolejne platformy (WooCommerce, Shopify, eBay, Amazon i AliExpress) są planowane jako nowe adaptery.
 
-Repozytorium zawiera lokalną bazę PostgreSQL, backend Spring Boot oraz frontend React z Vite i Tailwind CSS. Integracja Allegro Sandbox obsługuje łączenie jednego konta przez OAuth2, odczyt jego loginu, zaszyfrowany zapis tokenów i automatyczne odświeżanie dostępu. Katalog produktów, synchronizacja ofert i algorytmy biznesowe pozostają planowane.
+## Funkcje
 
-Pierwsza wersja obejmie jedno źródło danych, kalkulator ceny i aktualizację produktu w WooCommerce na zewnętrznym hostingu. Kolejne integracje, zestawy i prognozy zostaną dodane po uruchomieniu pełnego przepływu dla jednego produktu.
+### Odczyt źródła
 
-## Stack technologiczny
-
-| Obszar | Technologia | Zastosowanie |
-| --- | --- | --- |
-| Backend | Java 21, Spring Boot 3 | REST API i logika biznesowa |
-| Dane | Spring Data JPA, PostgreSQL 16 | Produkty, reguły i historia |
-| Zadania w tle | Spring `@Scheduled` | Cykliczna synchronizacja |
-| Klient HTTP | Spring RestClient | Integracje z usługami zewnętrznymi |
-| Frontend | React, Tailwind CSS | Responsywny panel zarządzania |
-| Środowisko | Docker Compose | Lokalna baza PostgreSQL |
-| Sklep zewnętrzny | WordPress, WooCommerce | Osobna strona na hostingu, komunikacja przez REST API |
-
-Frontend będzie korzystać ze wspólnych stylów przechowywanych poza kodem HTML, z zachowaniem spójności i responsywności.
-
-## Planowane funkcjonalności
-
-### Ekstrakcja danych z URL
-
-- Rozpoznawanie obsługiwanej platformy i identyfikatora oferty.
-- Pobieranie nazwy, ceny, waluty i dostępności przez API lub JSON-LD, zależnie od źródła.
-- Zapisywanie czasu odczytu i historii zmian.
-- Obsługa błędnych linków, nieobsługiwanych platform i niedostępnych ofert.
-- Walidacja domen oraz przekierowań i blokowanie zapytań do adresów lokalnych i prywatnych.
-
-Liczba sztuk będzie zapisywana tylko wtedy, gdy źródło ją udostępnia. Status „dostępny” nie jest liczbowym stanem magazynowym.
+- Dodanie oferty dostawcy po linku do Allegro Sandbox. Aplikacja bierze z linku tylko identyfikator oferty i woła stały adres API, więc przekierowania i zapytania do adresów lokalnych nie dotyczą. Akceptowane są wyłącznie dokładnie wymienione hosty Allegro.
+- Nazwa, cena, waluta, dostępność, liczba sztuk, EAN i czas realizacji. Obserwacja jest zapisywana tylko przy zmianie wartości.
+- Atrapa dostawcy (`SUPPLIER_MOCK=true`) do testów i symulacji zdarzeń: zmiana ceny, stan zero, usunięta oferta, odpowiedź `429`.
 
 ### Dynamiczne ustalanie cen
 
-- Koszt zakupu, koszty dodatkowe, marża i prowizja platformy.
-- Przewalutowanie według kursów NBP i zapis kursu użytego do wyliczenia.
-- Cena minimalna (Floor Price) i zaokrąglenia psychologiczne, np. `,99 PLN`.
-- Podgląd składników wyliczenia i historia aktualizacji.
-- Wstrzymywanie aktualizacji przy brakujących lub nieaktualnych danych.
+- Koszt zakupu, koszty dodatkowe, marża i prowizja. Zaokrąglenia zawsze w górę, opcjonalnie do `,99`, z ponowną kontrolą ceny minimalnej.
+- Przewalutowanie według kursów NBP, zapis użytego kursu. Brak lub stary kurs (`fx.max-age-days`, domyślnie 4 dni) wstrzymuje wyliczenie i wysyłkę.
+- Prowizja pobierana z Allegro (podgląd opłat), podgląd składników wyliczenia, historia cen.
+- Ustawienia domyślne i nadpisania dla każdego powiązania.
 
-W uproszczonym modelu `K` oznacza całkowity koszt, `p` prowizję proporcjonalną do ceny sprzedaży, a `m` marżę od ceny sprzedaży:
+W uproszczonym modelu `K` to całkowity koszt, `p` prowizja proporcjonalna do ceny, a `m` marża od ceny sprzedaży:
 
 ```text
 cena = K / (1 - p - m)
 ```
 
-Wymagane są `p + m < 1` i spójna podstawa netto lub brutto. Marża nie jest narzutem. Po zaokrągleniu należy ponownie sprawdzić minimalną cenę i opłacalność. Do obliczeń pieniężnych backend będzie używać `BigDecimal`.
+Wymagane jest `p + m < 1`. Do obliczeń pieniężnych służy `BigDecimal`.
 
-### Dynamiczne zestawy (Bundles)
+### Zestawy
 
-- Definiowanie składników i liczby sztuk w zestawie.
-- Wyliczanie rabatu z kontrolą minimalnej opłacalności.
-- Wyznaczanie dostępności na podstawie ograniczającego składnika.
+- Składniki z liczbą sztuk, cena z sumy składników według tej samej reguły co pojedyncza oferta, rabat zestawu ograniczony progiem opłacalności.
+- Dostępność zestawu: `min(floor(stan_składnika / liczba_sztuk_w_zestawie))`.
+- Brak składnika kończy ofertę na Allegro, a wznowienie jest ręczne albo automatyczne po dwóch kolejnych poprawnych przebiegach.
 
-```text
-stan_zestawu = min(floor(stan_składnika / liczba_sztuk_w_zestawie))
-```
+### Zamówienia i rezerwacja
 
-Dla jednej sztuki każdego z dwóch produktów wzór upraszcza się do `min(stan_A, stan_B)`. Produkty sprzedawane jednocześnie osobno i w zestawach wymagają kontroli wspólnego zapasu i rezerwacji.
+- Import zamówień z Allegro (zakres `orders:read`). Sprzedana, a niekupiona u źródła sztuka pomniejsza stan oferty i zestawów w oknie `orders.reservation-hours` (domyślnie 24 h).
+- Zakładka Zamówienia: przycisk „Kupiłem u źródła” i cofnięcie, anulowane zamówienia zwalniają rezerwację.
 
-### Prognozowanie zapasów
+### Prognozy zapasu
 
-- Ważona średnia krocząca (WMA) dziennej sprzedaży, z większą wagą nowszych dni.
-- Szacowanie czasu wyczerpania własnego zapasu i sygnalizowanie ryzyka braków.
-- Obsługa niewystarczającej historii oraz zerowej sprzedaży.
-
-```text
-WMA = suma(waga_dnia * sprzedaż_dnia) / suma(wag)
-dni_do_wyczerpania = dostępny_zapas / WMA
-```
-
-Prognoza dla dostawcy wymaga historii liczbowych stanów i będzie oznaczana jako szacunkowa. Spadek obserwowanego stanu nie musi oznaczać sprzedaży, a sam status dostępności nie wystarcza do prognozowania liczby dni.
+- Dwa tempa wyczerpania: spadek stanu z odczytów dostawcy (uwzględnia wszystkich kupujących) oraz własna sprzedaż z powiązanych ofert (ważona średnia krocząca WMA z ostatnich `forecast.window-days` dni, domyślnie 14, nowsze dni liczą się bardziej). O ryzyku decyduje szybsze z nich.
+- Ryzyko: brak, wysokie (zapas na nie więcej niż `forecast.risk-days` dni, domyślnie 7), średnie (do dwukrotności progu), niskie, brak danych.
+- Sprawdzenie trafności prognozy sprzedaży na danych historycznych (porównanie WMA ze zwykłą średnią), bez użycia danych z przyszłości.
 
 ### Synchronizacja w tle
 
-- Cykliczne odświeżanie ofert i limitowanie zapytań osobno dla integracji.
-- Obsługa `429`, limitów czasu oraz ponowień z rosnącym opóźnieniem.
-- Ochrona przed równoczesną synchronizacją tej samej oferty.
-- Historia uruchomień i błędów oraz pomijanie zapisów bez zmiany wartości.
+- Cykliczne odświeżanie źródeł, kolejność przebiegu: zamówienia, odczyt dostawców, wysyłka cen i stanów, zestawy, powiadomienia. Domyślnie wyłączona, interwał zmieniany w panelu.
+- Limity zapytań osobno dla integracji (Allegro i NBP), do 3 prób przy `429`, `502-504` i błędach połączenia z rosnącym opóźnieniem.
+- Nieudana wysyłka na Allegro jest ponawiana w kolejnym przebiegu, także gdy dostawca nic nie zmienił. Wysyłka jest idempotentna: porównuje z ostatnią wartością, która dotarła.
+- Blokada równoległych przebiegów, historia uruchomień i błędów, pomijanie zapisów bez zmiany.
 
-Sam `@Scheduled` nie zapewnia limitowania zapytań ani blokady pomiędzy wieloma instancjami. Te mechanizmy wymagają osobnej implementacji.
+### Powiadomienia e-mail
 
-## Planowane integracje
+Po synchronizacji system wysyła jeden zbiorczy e-mail, gdy dla powiązanego źródła prognoza pokazuje wysokie ryzyko braku albo zapas wynosi zero (po odjęciu rezerwacji). Ten sam alert nie jest wysyłany ponownie. Wraca po uzupełnieniu zapasu i ponownym spadku albo gdy ryzyko wysokie zamieni się w brak towaru. Nieudana wysyłka jest ponawiana przy następnej synchronizacji. W zakładce Prognozy jest wiadomość próbna i lista otwartych alertów.
 
-| Rola | Platformy | Metoda integracji |
+## Stack technologiczny
+
+| Obszar | Technologia | Zastosowanie |
 | --- | --- | --- |
-| Odczyt | Allegro, eBay, Amazon, AliExpress | API, eBay Browse API, usługi pośredniczące, np. RapidAPI, lub JSON-LD, zależnie od źródła |
-| Zapis i testy | Allegro Sandbox, eBay Sandbox | API platform i wymagana autoryzacja |
-| Zapis i testy | Shopify Dev | Admin API GraphQL |
-| Zapis i testy | WooCommerce na zewnętrznym hostingu | WooCommerce REST API przez HTTPS |
-| Kursy walut | NBP | API kursów walut |
-
-To plan rozwoju, a nie lista działających integracji. Dla każdej platformy trzeba potwierdzić dostęp do danych, uprawnienia, limity, koszty i zasady korzystania. Środowisko testowe nie gwarantuje bezpłatnego dostępu do wszystkich danych i usług pośredniczących.
-
-## Architektura i dane
-
-Planowana architektura to modularny monolit Spring Boot z osobnym frontendem React. Adaptery platform będą oddzielone od logiki biznesowej, aby algorytmy można było testować bez zewnętrznych API.
-
-| Moduł | Odpowiedzialność |
-| --- | --- |
-| `catalog` | Produkty i powiązania ofert |
-| `integrations` | Adaptery platform oraz kursy NBP |
-| `pricing` | Reguły i obliczenia cen |
-| `inventory` | Stany, historia i prognozy |
-| `bundles` | Skład, ceny i dostępność zestawów |
-| `jobs` | Harmonogramy, limity, ponowienia i historia |
-
-Podstawowe planowane encje to `Product`, `SupplierOffer`, `SalesOffer`, `PriceRule`, `OfferObservation` i `SyncExecution`. W kolejnych etapach dojdą encje zestawów oraz historii sprzedaży i zapasów. Skalowanie wymaga dodatkowej koordynacji zadań pomiędzy instancjami. Obecny Compose służy do lokalnego developmentu.
+| Backend | Java 21, Spring Boot 3.5 | REST API i logika biznesowa |
+| Dane | Spring Data JPA, PostgreSQL 16, Flyway | Katalog, historia, migracje schematu (V1-V14) |
+| Zadania w tle | Spring `@Scheduled` | Synchronizacja, odświeżanie kursów i tokenów |
+| Klient HTTP | Spring RestClient | Allegro i NBP |
+| Poczta | Spring Mail (SMTP) | Powiadomienia |
+| Frontend | React 19, Vite 7, Tailwind CSS 4 | Panel zarządzania, własne style w `frontend/src/styles.css` |
+| Środowisko | Docker Compose | Lokalna baza PostgreSQL |
+| Testy | JUnit 5, MockMvc, Mockito, H2 | Testy jednostkowe i integracyjne |
 
 ## Uruchomienie lokalne
 
 ### Wymagania
 
-- Docker i Docker Compose v2, np. Docker Desktop na Windows.
-- Internet przy pierwszym pobraniu obrazu PostgreSQL oraz do komunikacji ze sklepem.
-- Wolny port `5432` lub inny ustawiony w `.env`.
-
-Do uruchomienia aplikacji potrzebne są Java 21, Maven 3.6.3+ oraz Node.js 22.12+ (lub 20.19+) z npm. Compose uruchamia obecnie wyłącznie PostgreSQL.
+- Docker i Docker Compose v2 (baza PostgreSQL).
+- Java 21 i Maven 3.6.3+ (backend).
+- Node.js 22.12+ albo 20.19+ z npm (frontend).
+- Konto deweloperskie Allegro Sandbox oraz dwa konta testowe: sprzedażowe i dostawcy.
 
 ### 1. Ustawienia środowiska
-
-W katalogu projektu skopiuj plik ustawień i zmień przykładowe hasła:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Linux/macOS:
+Linux/macOS: `cp .env.example .env`. Zmień przykładowe hasła w `.env`. Plik jest pomijany przez Git. Zmiana hasła po inicjalizacji bazy nie zmienia hasła w istniejącej bazie. Backend uruchamiany z katalogu `backend` czyta `../.env`, zmienne środowiskowe mają pierwszeństwo.
 
-```sh
-cp .env.example .env
-```
-
-Plik `.env` jest pomijany przez Git. Zmiana hasła w `.env` po inicjalizacji bazy nie zmienia hasła w istniejącej bazie.
-
-### 2. Uruchomienie usług
+### 2. Baza danych
 
 ```sh
 docker compose up -d
 docker compose ps
 ```
 
-| Usługa | Dostęp z komputera | Przeznaczenie |
-| --- | --- | --- |
-| `postgres` | `localhost:5432` | Baza EcomManager |
+PostgreSQL działa tylko na `127.0.0.1`, dane są w nazwanym wolumenie.
 
-PostgreSQL jest dostępny tylko na interfejsie lokalnym, a jego dane są zachowywane w nazwanym wolumenie. Compose nie uruchamia WordPressa, WooCommerce ani bazy sklepu.
-
-### 3. Sklep na zewnętrznym hostingu
-
-WordPress z WooCommerce będzie osobną stroną na zewnętrznym hostingu. EcomManager będzie komunikować się z nią przez REST API; baza sklepu jest utrzymywana niezależnie przez hosting.
-
-1. Zainstaluj WordPress i WooCommerce na hostingu oraz skonfiguruj domenę z HTTPS.
-2. W ustawieniach WordPress włącz bezpośrednie odnośniki inne niż proste.
-3. Dodaj produkt testowy z ceną i włączonym zarządzaniem stanem magazynowym.
-4. W ustawieniach WooCommerce, w sekcji zaawansowanej REST API, wygeneruj klucz odczytu i zapisu dla użytkownika uprawnionego do zarządzania produktami.
-5. Zachowaj adres sklepu, Consumer Key i Consumer Secret do przyszłej konfiguracji backendu. Klucze przechowuj wyłącznie po stronie backendu, poza repozytorium.
-
-Przykładowy adres API: `https://twoj-sklep.pl/wp-json/wc/v3`. Backend może działać lokalnie i łączyć się ze sklepem przez internet. Frontend React komunikuje się z backendem Spring Boot, który korzysta z PostgreSQL i API sklepu.
-### Połączenie przyszłego backendu
-
-Spring Boot uruchomiony na komputerze będzie korzystać z następujących ustawień:
-
-| Zmienna | Wartość |
-| --- | --- |
-| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/ecom_manager` |
-| `SPRING_DATASOURCE_USERNAME` | `POSTGRES_USER` z `.env` |
-| `SPRING_DATASOURCE_PASSWORD` | `POSTGRES_PASSWORD` z `.env` |
-| Adres WooCommerce | Adres HTTPS sklepu na zewnętrznym hostingu |
-
-Dostosuj porty i nazwę bazy do `.env`. Backend uruchamiany z katalogu `backend` odczytuje plik `../.env`; zmienne środowiskowe mają pierwszeństwo. Dostępne są także standardowe nadpisania `SPRING_DATASOURCE_*`. Backend dodany w przyszłości do tej samej sieci Compose użyje hosta `postgres:5432` dla bazy. Adres zewnętrznego sklepu pozostanie taki sam. Konfiguracja integracji WooCommerce zostanie dodana wraz z implementacją backendu.
-
-### 4. Uruchomienie backendu
-
-W osobnym terminalu, z katalogu repozytorium:
+### 3. Backend
 
 ```sh
 cd backend
 mvn spring-boot:run
 ```
 
-Backend działa lokalnie na porcie `8080`. Kontrola stanu: [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health). Odpowiedź `UP` oznacza poprawny stan aplikacji, w tym połączenia z PostgreSQL. Hasło bazy jest wymagane. Flyway uruchamia migracje schematu podczas startu, a Hibernate sprawdza ich zgodność z encjami.
+Backend działa na `127.0.0.1:8080`. Kontrola stanu: [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health). Flyway uruchamia migracje podczas startu, a Hibernate sprawdza ich zgodność z encjami.
 
-### 5. Uruchomienie frontendu
-
-W kolejnym terminalu, z katalogu repozytorium:
+### 4. Frontend
 
 ```sh
 cd frontend
@@ -207,98 +123,97 @@ npm ci
 npm run dev
 ```
 
-Panel: [http://localhost:5173](http://localhost:5173). Vite przekazuje zapytania `/api` do lokalnego backendu, więc nie jest potrzebna otwarta konfiguracja CORS. Po zmianie portu backendu dostosuj proxy w `frontend/vite.config.js`.
+Panel: [http://localhost:5173](http://localhost:5173). Vite przekazuje `/api` do lokalnego backendu, więc nie jest potrzebna konfiguracja CORS. Po zmianie portu backendu dostosuj proxy w `frontend/vite.config.js`.
 
-Panel zawiera widok startowy. Karty modułów opisują planowane funkcje, nie wykonują jeszcze operacji na ofertach. Globalne style są w `frontend/src/styles.css`.
-
-### Połączenie z Allegro Sandbox
+### 5. Połączenie z Allegro Sandbox
 
 1. W aplikacji zarejestrowanej w Allegro Sandbox wybierz autoryzację przez przeglądarkę i dodaj dokładny adres przekierowania `http://localhost:8080/api/integrations/allegro/callback`.
-2. Udostępnij aplikacji zakresy: `allegro:api:profile:read` (odczyt konta przez `/me`), `allegro:api:sale:offers:read` i `allegro:api:sale:offers:write` (odczyt i zmiana własnych ofert) oraz `allegro:api:orders:read` (odczyt zamówień). Po zmianie zakresów połącz konto ponownie.
-3. W głównym `.env` ustaw `ALLEGRO_CLIENT_ID`, `ALLEGRO_CLIENT_SECRET` oraz `ALLEGRO_USER_AGENT`. Wzór znajduje się w `.env.example`.
-4. Ustaw `ALLEGRO_TOKEN_ENCRYPTION_KEY` jako klucz Base64 z 32 losowych bajtów. W istniejącym lokalnym `.env` klucz został wygenerowany podczas dodawania tej funkcji. Dla nowej instalacji wygeneruj go w PowerShell poleceniem `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` i zachowaj wynik w `.env`.
-5. Uruchom PostgreSQL, backend i frontend. Po zmianach `.env` uruchom backend ponownie.
-6. Otwórz panel pod `http://localhost:5173` i kliknij **Połącz z Allegro Sandbox**. Zaloguj się do konta testowego i zaakceptuj dostęp.
-7. Po powrocie panel pokaże login połączonego konta. Powrót do `/callback` bez wcześniejszego rozpoczęcia łączenia kończy się komunikatem o nieprawidłowej sesji.
+2. Włącz zakresy: `allegro:api:profile:read`, `allegro:api:sale:offers:read`, `allegro:api:sale:offers:write` i `allegro:api:orders:read`. Po zmianie zakresów połącz konto ponownie.
+3. W `.env` ustaw `ALLEGRO_CLIENT_ID`, `ALLEGRO_CLIENT_SECRET` i `ALLEGRO_USER_AGENT`.
+4. Ustaw `ALLEGRO_TOKEN_ENCRYPTION_KEY` jako klucz Base64 z 32 losowych bajtów: `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`. Zachowaj go razem z konfiguracją. Jego zmiana wymaga ponownego połączenia kont.
+5. Uruchom backend i frontend, w panelu kliknij **Połącz z Allegro Sandbox** i zaloguj się na konto sprzedażowe. Konto dostawcy połącz w osobnym oknie prywatnym przeglądarki, aby zalogować się na drugie konto Allegro. Cały proces wykonuj z hosta `localhost`, aby zachować ciasteczko sesji.
+6. Do czytania ofert dostawcy ustaw `SUPPLIER_ALLEGRO=true` i `SUPPLIER_MOCK=false`. Bez prawdziwego źródła użyj atrapy (`SUPPLIER_MOCK=true`).
 
-Cały proces wykonuj w tej samej przeglądarce, używając hosta `localhost`, aby zachować ciasteczko sesji. Kontrola `state`, jednorazowa próba ważna 10 minut oraz PKCE wiążą odpowiedź Allegro z rozpoczętą autoryzacją.
+Tokeny są szyfrowane AES-256-GCM przed zapisem w bazie i nigdy nie wracają do przeglądarki. Zadanie w tle odświeża token na dwie minuty przed wygaśnięciem, z blokadą rekordu przed równoległym odświeżaniem. Odpowiedź `invalid_grant` wymaga ponownej autoryzacji.
 
-Tokeny pozostają w backendzie i są szyfrowane AES-256-GCM przed zapisem w PostgreSQL. Zachowaj klucz szyfrowania wraz z konfiguracją instalacji. Jego zmiana uniemożliwia odczyt istniejących tokenów i wymaga ponownego połączenia konta. Status API zawiera tylko stan połączenia, login i termin ważności tokena.
+### 6. Powiadomienia e-mail (opcjonalnie)
 
-Zadanie w tle co minutę sprawdza termin ważności tokena i odświeża go na dwie minuty przed wygaśnięciem. Nowa para tokenów zastępuje poprzednią w jednej transakcji. Blokada rekordu w bazie chroni przed równoległym odświeżaniem. Błąd przejściowy pozwala ponowić próbę, a odpowiedź `invalid_grant` wymaga ponownej autoryzacji.
+Ustaw w `.env`: `NOTIFY_ENABLED=true`, `NOTIFY_EMAIL_TO`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` oraz opcjonalnie `NOTIFY_EMAIL_FROM`. Zestaw dla Gmaila (wymaga hasła aplikacji, czyli włączonej weryfikacji dwuetapowej):
 
-Ta wersja przechowuje dwa połączone konta Allegro Sandbox: konto sprzedażowe (`SALES`, domyślne) i konto dostawcy (`SUPPLIER`). Każde ma osobny rekord i osobne tokeny. Połączenie konta w danej roli zastępuje poprzednie po poprawnym odczycie `/me`. Konto dostawcy łącz w osobnym oknie prywatnym przeglądarki, aby zalogować się na drugie konto Allegro. Skonfigurowane adresy dotyczą wyłącznie Sandboxa. Do obsługi ofert dojdą osobne funkcje i odpowiednie zakresy dostępu.
+```dotenv
+NOTIFY_ENABLED=true
+NOTIFY_EMAIL_TO=twoj.adres@gmail.com
+MAIL_HOST=smtp.gmail.com
+MAIL_PORT=587
+MAIL_SSL=false
+MAIL_STARTTLS=true
+MAIL_USERNAME=twoj.adres@gmail.com
+MAIL_PASSWORD=<hasło aplikacji>
+```
 
-| Endpoint | Zastosowanie |
+Dla portu 465 ustaw `MAIL_SSL=true` i `MAIL_STARTTLS=false`. Po zapisaniu `.env` uruchom backend ponownie, a w zakładce Prognozy kliknij „Wyślij wiadomość próbną”. Konta Microsoft (outlook.com, hotmail.com) wymagają OAuth2 i nie działają z hasłem.
+
+## Konfiguracja
+
+Pełny wzór z komentarzami jest w `.env.example`. Najważniejsze zmienne:
+
+| Zmienna | Domyślnie | Znaczenie |
+| --- | --- | --- |
+| `POSTGRES_*` | zob. `.env.example` | Baza danych |
+| `ALLEGRO_CLIENT_ID`, `ALLEGRO_CLIENT_SECRET`, `ALLEGRO_USER_AGENT`, `ALLEGRO_TOKEN_ENCRYPTION_KEY` | puste | Dane aplikacji Allegro i klucz szyfrowania tokenów |
+| `ALLEGRO_DEBUG` | `false` | Endpointy diagnostyczne `/api/integrations/allegro/debug/*` |
+| `SUPPLIER_MOCK` | `false` | Atrapa dostawcy |
+| `SUPPLIER_ALLEGRO` | `false` | Prawdziwe źródło z Allegro Sandbox (konto dostawcy) |
+| `SYNC_ENABLED`, `SYNC_AUTO_PUSH`, `SYNC_INTERVAL_MINUTES` | `false`, `false`, `30` | Synchronizacja w tle, automatyczna wysyłka, odstęp |
+| `FORECAST_WINDOW_DAYS`, `FORECAST_RISK_DAYS`, `FORECAST_MIN_RELIABLE_DAYS` | `14`, `7`, `7` | Okno WMA, próg wysokiego ryzyka, minimum dni historii |
+| `FORECAST_GENERATOR` | `true` | Generator danych testowych sprzedaży (wyłącz poza developmentem) |
+| `ORDERS_RESERVATION_HOURS` | `24` | Okno rezerwacji sprzedanej, a niekupionej sztuki |
+| `NOTIFY_*`, `MAIL_*` | wyłączone | Powiadomienia e-mail |
+
+Odstęp synchronizacji można zmienić z panelu (od 10 s do doby, do restartu). Nieaktualna obserwacja dostawcy (starsza niż `sync.max-observation-age`, 6 h) wstrzymuje wysyłkę ceny i stanu.
+
+## Panel
+
+- **Integracje:** połączenie kont Allegro Sandbox (sprzedażowe i dostawcy) i synchronizacja w tle.
+- **Produkty:** zakładki Oferty źródłowe, Moje oferty (powiązania, zestawy, wysyłka stanu, kończenie ofert), Zamówienia, Ustawienia cen (reguły, podgląd, historia, wysyłka ceny) i Prognozy (ryzyko braków, wykres stanu, powiadomienia).
+
+## API
+
+Wszystkie endpointy są pod `/api` i zwracają JSON. Błędy mają postać `{"message": "..."}`.
+
+| Obszar | Endpointy |
 | --- | --- |
-| `GET /api/integrations/allegro/status?role=SALES\|SUPPLIER` | Status połączenia bez tokenów (domyślnie `SALES`) |
-| `POST /api/integrations/allegro/authorize?role=SALES\|SUPPLIER` | Rozpoczęcie autoryzacji z panelu na `http://localhost:5173` |
-| `POST /api/supplier-offers` | Dodanie oferty dostawcy po linku (`{"url": "..."}`) |
-| `GET /api/supplier-offers`, `GET /api/supplier-offers/{id}`, `GET .../{id}/observations` | Lista, szczegóły i historia obserwacji |
-| `POST /api/supplier-offers/{id}/refresh` | Odświeżenie danych (`CHANGED`, `UNCHANGED`, `UNAVAILABLE`) |
-| `GET/POST/DELETE /api/dev/mock-supplier/{id}` | Symulacja zdarzeń u dostawcy, np. `{"priceChangePercent":10,"quantity":0,"handlingTimeDays":5,"mode":"REMOVED"}` (tylko `SUPPLIER_MOCK=true`) |
-| `GET/PUT /api/price-defaults` | Globalne ustawienia ceny (marża i prowizja w procentach) |
-| `GET/PUT/DELETE /api/sales-offers/{id}/price-rule`, `POST .../preview` | Nadpisania dla powiązania (puste pole = ustawienie domyślne), podgląd wyliczenia |
-| `GET /api/price-rules` | Lista powiązań z wyliczoną ceną |
+| Allegro | `GET /integrations/allegro/status?role=SALES\|SUPPLIER`, `POST .../authorize?role=...`, `DELETE .../connection`, `GET .../callback` |
+| Oferty źródłowe | `POST/GET /supplier-offers`, `GET/DELETE /supplier-offers/{id}`, `GET .../{id}/observations`, `POST .../{id}/refresh` |
+| Własne oferty | `GET /sales-channels/allegro/offers`, `POST .../offers/{externalId}/end` |
+| Powiązania i zestawy | `POST/GET /sales-offers`, `DELETE /sales-offers/{id}`, `POST /sales-offers/bundle`, `POST .../{id}/resume`, `PUT .../{id}/discount`, `PUT .../{id}/auto-resume` |
+| Wysyłka na Allegro | `POST /sales-offers/{id}/push-price`, `GET .../price-pushes`, `POST .../push-quantity`, `GET .../stock-pushes` |
+| Ceny | `GET/PUT /price-defaults`, `POST /price-defaults/preview`, `GET /price-rules`, `GET/PUT/DELETE /sales-offers/{id}/price-rule`, `POST .../price-rule/preview`, `POST .../price-rule/fetch-commission` |
+| Kursy NBP | `GET /fx-rates`, `POST /fx-rates/refresh` |
+| Synchronizacja | `GET/PUT /sync`, `POST /sync/run`, `GET /sync/executions` |
+| Zamówienia | `GET /orders`, `POST /orders/import`, `POST/DELETE /orders/{id}/purchase` |
+| Prognozy | `GET /forecast`, `GET /forecast/{supplierOfferId}/backtest`, `POST /forecast/generate`, `POST /forecast/import` |
+| Powiadomienia | `GET /notifications`, `POST /notifications/check`, `POST /notifications/test` |
+| Tylko `SUPPLIER_MOCK=true` | `GET/POST/DELETE /dev/mock-supplier/{id}` |
 
-Flaga `SUPPLIER_MOCK=true` włącza atrapę dostawcy: link w formacie Allegro (np. `https://allegro.pl/oferta/cokolwiek-1234567890`) tworzy symulowaną ofertę (`ALLEGRO_SIMULATED`) z danymi wyliczonymi z ID. Dane nie pochodzą z Allegro. Wyłącz ją w środowiskach produkcyjnych.
-
-Flaga `SUPPLIER_ALLEGRO=true` włącza prawdziwe źródło: link do oferty z Allegro Sandbox (`allegro.pl.allegrosandbox.pl` lub `business.allegro.pl.allegrosandbox.pl`) rejestruje ofertę z danymi z API Allegro (cena, stan, dostępność, EAN, czas realizacji). Oferta musi należeć do konta połączonego w roli `SUPPLIER`; bez połączonego konta odczyt kończy się komunikatem z prośbą o połączenie. To źródło ma pierwszeństwo przed atrapą dla adresów Sandboxa, więc przy używaniu prawdziwego źródła ustaw `SUPPLIER_MOCK=false`.
-| `GET /api/integrations/allegro/callback` | Odbiór odpowiedzi i powrót do panelu |
-
-Przepływ jest oparty na [dokumentacji autoryzacji Allegro](https://developer.allegro.pl/tutorials/uwierzytelnianie-i-autoryzacja-zlq9e75GdIR).
-
-### Budowanie aplikacji
-
-W katalogu `backend`:
+## Testy i budowanie
 
 ```sh
-mvn package
+cd backend
+mvn test        # testy; mvn package buduje też plik JAR w backend/target
+cd ../frontend
+npm run build   # pliki w frontend/dist
 ```
 
-Budowanie backendu uruchamia również testy autoryzacji, szyfrowanego zapisu, odświeżania i obsługi błędów. Testy używają odrębnej bazy H2 i symulowanego API Allegro, bez danych z lokalnego `.env`.
+Testy używają osobnej bazy H2 i symulowanego API Allegro, bez danych z lokalnego `.env`. Obejmują ceny i zaokrąglenia, zestawy, WMA i prognozy, rezerwacje, synchronizację i scenariusze błędów (niedostępne źródło, brak kursu, `429`, przerwane połączenie, ponowienia) oraz powiadomienia. Proxy Vite działa tylko podczas developmentu, a wdrożenie wymaga serwera WWW przekazującego `/api` do backendu oraz osobnej konfiguracji dostępu i uwierzytelniania. Obecna wersja jest przeznaczona do pracy lokalnej.
 
-W katalogu `frontend`:
+## Ograniczenia
 
-```sh
-npm run build
-```
-
-Wynikiem są plik JAR w `backend/target` i pliki strony w `frontend/dist`. Proxy Vite działa tylko podczas developmentu. Wdrożenie wymaga przekazywania żądań API do backendu przez serwer WWW oraz osobnego skonfigurowania dostępu i uwierzytelniania. Obecny szkielet jest przeznaczony do pracy lokalnej.
-
-### Obsługa środowiska
-
-```sh
-docker compose logs -f
-docker compose stop
-docker compose start
-docker compose down
-```
-
-`docker compose down` usuwa kontenery i sieć, zachowując dane. Poniższe polecenie usuwa również wolumen z danymi lokalnej bazy PostgreSQL. Nie wpływa na sklep na zewnętrznym hostingu:
-
-```sh
-docker compose down -v
-```
-
-## Plan realizacji
-
-1. Konfiguracja lokalnej bazy i sklepu testowego na zewnętrznym hostingu.
-2. Backend z migracjami bazy i katalogiem produktów.
-3. Ręczny odczyt jednego źródła i historia obserwacji.
-4. Kalkulator ceny i testy reguł biznesowych.
-5. Aktualizacja produktu WooCommerce i panel React.
-6. Harmonogramy, limity, ponowienia i kontrola aktualności danych.
-7. Zestawy i prognozowanie zapasów.
-8. Kolejne integracje, pomiary i dokumentacja pracy.
-
-## Plan weryfikacji
-
-- Testy cen, marż, zaokrągleń, zestawów i WMA, również dla danych granicznych.
-- Testy integracyjne bazy oraz aktualizacji oferty WooCommerce.
-- Scenariusze niedostępnego źródła, braku kursu, odpowiedzi `429` i przerwanego połączenia.
-- Kontrola skutków ponawiania operacji i braku aktualizacji przy nieaktualnych danych.
-- Porównanie błędu prognozy WMA ze zwykłą średnią na tych samych danych historycznych, bez używania przyszłych danych do prognozy.
+- Dostawca musi być drugim kontem Allegro Sandbox. Publiczny zasób pobrania cudzej oferty nie jest dostępny: `GET /offers/{id}` zwraca `406`, a `GET /offers/listing` `403` także z tokenem użytkownika. Na produkcji odczyt cudzych ofert wymaga zweryfikowanej aplikacji.
+- Import zamówień, rezerwacja oraz kończenie i wznawianie ofert są sprawdzone testami z atrapą, ale nie na prawdziwym sandboksie.
+- Liczba sztuk u dostawcy jest zapisywana tylko wtedy, gdy źródło ją udostępnia.
+- Aplikacja jest jednostanowiskowa: bez logowania użytkowników i bez koordynacji wielu instancji. Blokada przebiegu synchronizacji działa w obrębie jednego procesu.
+- Prowizja z podglądu opłat Allegro to jedna kwota bez widełek dostawy, a poza Smart! liczy się od ceny z dostawą.
 
 ## Struktura repozytorium
 
@@ -306,16 +221,29 @@ docker compose down -v
 EcomManager/
 ├── backend/
 │   ├── pom.xml
-│   └── src/main/
-├── frontend/
-│   ├── src/
-│   ├── package.json
-│   ├── package-lock.json
-│   └── vite.config.js
-├── .env.example
-├── .gitignore
+│   └── src/main/java/pl/ecommanager/
+│       ├── catalog/         oferty źródłowe, własne, zestawy, wysyłka stanu
+│       ├── pricing/         reguły i wyliczanie cen, wysyłka ceny
+│       ├── fx/              kursy NBP
+│       ├── integrations/    Allegro (OAuth, odczyt źródła, kanał sprzedaży), limity zapytań, atrapa
+│       ├── jobs/            synchronizacja w tle i historia przebiegów
+│       ├── orders/          zamówienia i rezerwacja
+│       ├── forecast/        historia sprzedaży, WMA, spadek u dostawcy, ryzyko
+│       └── notifications/   alerty i wysyłka e-mail
+├── frontend/                panel React (Vite)
+├── docs/                    dokumentacja pracy
 ├── compose.yaml
+├── .env.example
+├── PLAN.md                  plan i stan realizacji
 └── README.md
 ```
 
-Backend i frontend mają oddzielne zależności oraz procesy uruchomienia. Sekrety integracji będą przechowywane wyłącznie po stronie backendu.
+## Obsługa środowiska
+
+```sh
+docker compose logs -f
+docker compose stop
+docker compose start
+docker compose down      # usuwa kontenery, zachowuje dane
+docker compose down -v   # usuwa także wolumen z lokalną bazą
+```
