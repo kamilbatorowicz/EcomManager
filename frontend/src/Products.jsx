@@ -2,11 +2,13 @@ import { useState } from 'react'
 import SupplierOffers from './SupplierOffers.jsx'
 import ChannelOffers from './ChannelOffers.jsx'
 import PriceRules from './PriceRules.jsx'
+import Orders from './Orders.jsx'
 import Forecast from './Forecast.jsx'
 
 const tabs = [
   { key: 'zrodlowe', label: 'Oferty źródłowe' },
   { key: 'moje', label: 'Moje oferty' },
+  { key: 'zamowienia', label: 'Zamówienia' },
   { key: 'ceny', label: 'Ustawienia cen' },
   { key: 'prognozy', label: 'Prognozy' },
 ]
@@ -43,6 +45,7 @@ export default function Products() {
       <div id="products-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {tab === 'zrodlowe' && <SupplierOffers onChange={changed} />}
         {tab === 'moje' && <ChannelOffers onChange={changed} />}
+        {tab === 'zamowienia' && <Orders />}
         {tab === 'ceny' && <PriceRules version={version} />}
         {tab === 'prognozy' && <Forecast />}
       </div>

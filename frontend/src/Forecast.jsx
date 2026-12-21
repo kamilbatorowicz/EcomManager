@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import Notice from './Notice.jsx'
+import NotificationsPanel from './NotificationsPanel.jsx'
 
 async function call(path, options) {
   const response = await fetch(path, options)
@@ -25,20 +26,25 @@ function RiskChip({ risk }) {
   return <span className={`status status-${tone}`}>{label}</span>
 }
 
-/** Słupki sprzedaży z ostatnich dni; wysokość względem największego dnia. */
-function Sparkline({ values }) {
-  if (!values?.length) return <span className="muted">—</span>
+/** Linia stanu u dostawcy z odczytów (ostatni odczyt z każdego dnia); oś pionowa zaczyna się od zera. */
+function StockLine({ points }) {
+  if (!points?.length) return <span className="muted">—</span>
+  const width = 120
+  const height = 28
+  const pad = 3
+  const values = points.map((p) => p.quantity)
   const max = Math.max(...values, 1)
-  const width = 3
-  const gap = 1
-  const height = 22
+  const t0 = new Date(points[0].day).getTime()
+  const span = new Date(points[points.length - 1].day).getTime() - t0
+  const x = (p) => (span === 0 ? width - pad : pad + ((new Date(p.day).getTime() - t0) / span) * (width - 2 * pad))
+  const y = (v) => height - pad - (v / max) * (height - 2 * pad)
+  const path = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p).toFixed(1)} ${y(p.quantity).toFixed(1)}`).join(' ')
+  const last = points[points.length - 1]
   return (
-    <svg className="sparkline" width={values.length * (width + gap)} height={height} role="img"
-      aria-label={`Sprzedaż z ostatnich ${values.length} dni, łącznie ${values.reduce((a, b) => a + b, 0)} szt.`}>
-      {values.map((v, i) => {
-        const h = v === 0 ? 1 : Math.max(2, Math.round((v / max) * height))
-        return <rect key={i} x={i * (width + gap)} y={height - h} width={width} height={h} rx="1" className={v === 0 ? 'spark-zero' : 'spark-bar'} />
-      })}
+    <svg className="stockline" width={width} height={height} role="img"
+      aria-label={`Stan u dostawcy z ${points.length} dni: od ${values[0]} do ${last.quantity} szt.`}>
+      {points.length > 1 && <path d={path} className="stockline-path" fill="none" />}
+      <circle cx={x(last)} cy={y(last.quantity)} r="2.5" className="stockline-dot" />
     </svg>
   )
 }
@@ -68,7 +74,7 @@ export default function Forecast() {
   const [showGenerator, setShowGenerator] = useState(false)
   const [generator, setGenerator] = useState({ days: '60', base: '5', trend: '0' })
   const [backtests, setBacktests] = useState({})
-  const [openBacktest, setOpenBacktest] = useState(null)
+  const [openRow, setOpenRow] = useState(null)
 
   const load = async () => {
     setLoading(true)
@@ -91,7 +97,7 @@ export default function Forecast() {
       const result = await action()
       setNotice(typeof message === 'function' ? message(result) : message)
       setBacktests({})
-      setOpenBacktest(null)
+      setOpenRow(null)
     } catch (e) {
       setError(e.message)
     } finally {
@@ -115,19 +121,19 @@ export default function Forecast() {
     body: JSON.stringify({ days: Number(generator.days), baseUnitsPerDay: Number(generator.base), trendPercent: Number(generator.trend) }),
   }), (r) => `Wygenerowano dane testowe dla ${r.offers} ofert (${r.rows} dni${r.skipped ? `, pominięto ${r.skipped} dni z prawdziwą sprzedażą` : ''}).`)
 
-  const toggleBacktest = async (id) => {
-    if (openBacktest === id) {
-      setOpenBacktest(null)
+  const toggleRow = async (forecast) => {
+    const id = forecast.supplierOfferId
+    if (openRow === id) {
+      setOpenRow(null)
       return
     }
-    setOpenBacktest(id)
-    if (!backtests[id]) {
+    setOpenRow(id)
+    if (forecast.salesHistoryDays > 0 && !backtests[id]) {
       try {
         const result = await call(`/api/forecast/${id}/backtest`)
         setBacktests((current) => ({ ...current, [id]: result }))
       } catch (e) {
         setError(e.message)
-        setOpenBacktest(null)
       }
     }
   }
@@ -141,12 +147,13 @@ export default function Forecast() {
   const riskDays = data?.settings?.riskDays ?? 7
 
   return (
+    <>
     <section className="panel" aria-labelledby="forecast-title">
       <header className="tile-head">
         <div>
-          <h3 id="forecast-title">Prognozy sprzedaży</h3>
+          <h3 id="forecast-title">Prognoza zapasów u dostawcy</h3>
           <p className="muted">
-            Na ile dni starczy zapasu przy dotychczasowej sprzedaży. Dzienna sprzedaż to średnia ważona z ostatnich {data?.settings?.windowDays ?? 14} dni, najnowsze dni liczą się najbardziej.
+            Na ile dni starczy towaru u dostawcy. Liczymy dwa tempa z ostatnich {data?.settings?.windowDays ?? 14} dni: spadek stanu z odczytów (uwzględnia wszystkich kupujących) i Twoją sprzedaż z powiązanych ofert (średnia ważona, najnowsze dni liczą się najbardziej). O ryzyku decyduje szybsze z nich.
           </p>
         </div>
         <div className="forecast-actions">
@@ -194,74 +201,106 @@ export default function Forecast() {
       )}
 
       {data && (rows.length === 0 ? (
-        <p className="muted">Brak ofert do prognozy. Powiąż ofertę z Allegro z ofertą źródłową w zakładce „Moje oferty”.</p>
+        <p className="muted">Brak ofert źródłowych. Dodaj ofertę dostawcy w zakładce „Oferty źródłowe”.</p>
       ) : (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Oferta</th>
-                <th className="num">Sprzedaż dziennie</th>
-                <th>Ostatnie dni</th>
+                <th>Oferta źródłowa</th>
                 <th className="num">Zapas</th>
+                <th>Stan w czasie</th>
+                <th className="num">Spadek u dostawcy dziennie</th>
+                <th className="num">Twoja sprzedaż dziennie</th>
                 <th>Starczy na</th>
                 <th>Ryzyko braków</th>
                 <th aria-label="Akcje" />
               </tr>
             </thead>
             <tbody>
-              {rows.map((f) => (
-                <Fragment key={f.salesOfferId}>
-                  <tr>
-                    <td>
-                      <div className="cell-title">{f.title ?? f.externalId}</div>
-                      <div className="mono muted">{f.externalId}{f.bundle ? ' · zestaw' : ''}</div>
-                      {f.message && <div className="forecast-note">{f.message}</div>}
-                    </td>
-                    <td className="num">{f.dailyRate == null ? '—' : `${number(f.dailyRate, 2)} szt.`}</td>
-                    <td><Sparkline values={f.recent} /></td>
-                    <td className="num">
-                      {f.stock == null ? '—' : `${number(f.stock, 0)} szt.`}
-                      {f.stock != null && f.estimated && <div className="muted estimate" title="Zapas u dostawcy, nie w magazynie. To szacunek.">szacunkowy</div>}
-                    </td>
-                    <td><Runway days={f.status === 'OK' ? f.daysToStockout : null} riskDays={riskDays} risk={f.risk} /></td>
-                    <td><RiskChip risk={f.risk} /></td>
-                    <td>
-                      {f.historyDays > 0 && (
-                        <button type="button" className="btn btn-quiet" aria-expanded={openBacktest === f.salesOfferId} onClick={() => toggleBacktest(f.salesOfferId)}>
-                          Trafność
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                  {openBacktest === f.salesOfferId && (
+              {rows.map((f) => {
+                const expandable = f.linked.length > 0
+                return (
+                  <Fragment key={f.supplierOfferId}>
                     <tr>
-                      <td colSpan={7}>
-                        <BacktestDetail result={backtests[f.salesOfferId]} />
+                      <td>
+                        <div className="cell-title">{f.title ?? f.externalId}</div>
+                        <div className="mono muted">{f.externalId}</div>
+                        {f.message && <div className="forecast-note">{f.message}</div>}
+                      </td>
+                      <td className="num">
+                        {f.stock == null ? '—' : `${number(f.stock, 0)} szt.`}
+                        {f.reserved > 0 && <div className="muted estimate">w tym zarezerwowane: {number(f.reserved, 0)}</div>}
+                      </td>
+                      <td><StockLine points={f.stockHistory} /></td>
+                      <td className="num">
+                        {f.supplierRate == null ? '—' : `${number(f.supplierRate, 2)} szt.`}
+                        {f.supplierRate != null && <div className="muted estimate">obserwacja: {number(f.supplierObservedDays, 0)} d</div>}
+                      </td>
+                      <td className="num">{f.ownRate == null ? '—' : `${number(f.ownRate, 2)} szt.`}</td>
+                      <td>
+                        <Runway days={f.status === 'OK' ? f.daysToStockout : null} riskDays={riskDays} risk={f.risk} />
+                        {f.status === 'OK' && f.driver && <div className="muted estimate">{f.driver === 'SUPPLIER' ? 'wg spadku u dostawcy' : 'wg Twojej sprzedaży'}</div>}
+                      </td>
+                      <td><RiskChip risk={f.risk} /></td>
+                      <td>
+                        {expandable && (
+                          <button type="button" className="btn btn-quiet" aria-expanded={openRow === f.supplierOfferId} onClick={() => toggleRow(f)}>
+                            Szczegóły
+                          </button>
+                        )}
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              ))}
+                    {openRow === f.supplierOfferId && (
+                      <tr>
+                        <td colSpan={8}>
+                          <SourceDetail forecast={f} backtest={backtests[f.supplierOfferId]} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
       ))}
     </section>
+    <NotificationsPanel />
+    </>
+  )
+}
+
+/** Rozwinięcie wiersza: które oferty własne zasilają to źródło i trafność prognozy ich sprzedaży. */
+function SourceDetail({ forecast, backtest }) {
+  return (
+    <div className="backtest">
+      <p>Oferty własne korzystające z tego źródła. Sprzedaż jest przeliczona na sztuki źródła (zestaw razy liczba sztuk w zestawie).</p>
+      <ul className="linked-list">
+        {forecast.linked.map((l) => (
+          <li key={l.salesOfferId}>
+            <span className="cell-title">{l.title ?? l.externalId}</span>
+            <span className="mono muted"> {l.externalId}{l.bundle ? ` · zestaw, ${l.quantityPerSale} szt. źródła w zestawie` : ''}</span>
+            <span> {l.dailyRate == null ? ' — brak historii sprzedaży' : ` — ${number(l.dailyRate, 2)} szt. dziennie (${number(l.unitsPerDay, 2)} szt. źródła)`}</span>
+          </li>
+        ))}
+      </ul>
+      {forecast.salesHistoryDays > 0 && <BacktestDetail result={backtest} />}
+    </div>
   )
 }
 
 function BacktestDetail({ result }) {
-  if (!result) return <p className="muted">Sprawdzanie trafności…</p>
+  if (!result) return <p className="muted">Sprawdzanie trafności prognozy sprzedaży…</p>
   const { backtest, windowDays, historyDays } = result
   if (backtest.samples === 0) {
     return <p className="muted">Za mało historii ({historyDays} dni), żeby sprawdzić trafność. Potrzeba więcej niż {windowDays} dni.</p>
   }
   const better = result.improvementPercent
   return (
-    <div className="backtest">
+    <div>
       <p>
-        Dla każdego dnia z historii prognoza powstała wyłącznie z dni wcześniejszych (bez zaglądania w przyszłość), a potem porównano ją ze sprzedażą, która faktycznie się zdarzyła. Próba: {backtest.samples} dni.
+        Trafność prognozy Twojej sprzedaży: dla każdego dnia z historii prognoza powstała wyłącznie z dni wcześniejszych (bez zaglądania w przyszłość), a potem porównano ją ze sprzedażą, która faktycznie się zdarzyła. Próba: {backtest.samples} dni.
       </p>
       <dl>
         <dt>Średni błąd WMA</dt><dd>{number(backtest.maeWma, 2)} szt. dziennie</dd>

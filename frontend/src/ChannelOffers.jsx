@@ -23,10 +23,32 @@ export function wantedQuantity(latest) {
   return latest.quantity == null ? null : Math.max(0, latest.quantity)
 }
 
+// Kolejność ważności ryzyka; UNKNOWN na końcu, żeby znane ryzyko wygrywało z brakiem danych.
+const RISK_ORDER = ['OUT', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN']
+const RISK_TONE = { OUT: 'bad', HIGH: 'bad', MEDIUM: 'wait', LOW: 'ok', UNKNOWN: 'off' }
+
+/** Najgorsza prognoza spośród źródeł, z których składa się oferta (dla zestawu: najszybciej kończący się składnik). */
+function worstForecast(forecasts, salesOfferId) {
+  const own = forecasts.filter((f) => f.linked?.some((l) => l.salesOfferId === salesOfferId))
+  return own.sort((a, b) => RISK_ORDER.indexOf(a.risk) - RISK_ORDER.indexOf(b.risk)
+    || (a.daysToStockout ?? Infinity) - (b.daysToStockout ?? Infinity))[0]
+}
+
+function SourceStockHint({ forecast }) {
+  if (!forecast) return null
+  let text
+  if (forecast.stock == null) text = 'U źródła: brak danych o stanie'
+  else if (forecast.risk === 'OUT') text = 'U źródła brak towaru'
+  else if (forecast.daysToStockout == null) text = `U źródła ${forecast.stock} szt.`
+  else text = `U źródła ${forecast.stock} szt., starczy na ${Number(forecast.daysToStockout).toLocaleString('pl-PL', { maximumFractionDigits: 1 })} dni`
+  return <span className={`status status-${RISK_TONE[forecast.risk] ?? 'off'} source-hint`} title="Prognoza zapasu u dostawcy (zakładka Prognozy)">{text}</span>
+}
+
 export default function ChannelOffers({ onChange }) {
   const [offers, setOffers] = useState(null)
   const [links, setLinks] = useState([])
   const [suppliers, setSuppliers] = useState([])
+  const [forecasts, setForecasts] = useState([])
   const [choice, setChoice] = useState({})
   const [loading, setLoading] = useState(false)
   const [platform, setPlatform] = useState('all')
@@ -38,11 +60,14 @@ export default function ChannelOffers({ onChange }) {
     setLoading(true)
     setError('')
     try {
-      const [channelOffers, salesOffers, supplierOffers] = await Promise.all([
+      const [channelOffers, salesOffers, supplierOffers, forecast] = await Promise.all([
         call('/api/sales-channels/allegro/offers'),
         call('/api/sales-offers'),
         call('/api/supplier-offers'),
+        // Prognoza jest dodatkiem: jej błąd nie może zablokować listy ofert.
+        call('/api/forecast').catch(() => ({ forecasts: [] })),
       ])
+      setForecasts(forecast.forecasts ?? [])
       setOffers(channelOffers)
       setLinks(salesOffers)
       setSuppliers(supplierOffers)
@@ -227,6 +252,7 @@ export default function ChannelOffers({ onChange }) {
                           ) : (
                             <span className="link-title">{linked.supplierTitle ?? `oferta źródłowa #${linked.supplierOfferId}`}</span>
                           )}
+                          <SourceStockHint forecast={worstForecast(forecasts, linked.id)} />
                           {bundle && linked.endedBySystem && (
                             <button type="button" className="btn" disabled={pushing === linked.id} onClick={() => resume(linked)}
                               title="Aktywuj ofertę na Allegro i ustaw stan z dostępnych składników">Wznów</button>

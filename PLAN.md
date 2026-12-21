@@ -126,21 +126,30 @@ Założenia: oferty własne zakładasz ręcznie na koncie Allegro Sandbox. Syste
 
 ### Prognozy (`inventory`)
 
-- [ ] Migracja i encje historii sprzedaży i zapasu
-- [ ] Import sprzedaży z zamówień Allegro (`orders:read`)
-- [ ] Generator danych testowych sprzedaży
-- [ ] Obliczanie WMA dziennej sprzedaży
-- [ ] `dni_do_wyczerpania = zapas / WMA`
-- [ ] Obsługa braku historii i zerowej sprzedaży
-- [ ] Prognoza dla stanów dostawcy tylko gdy źródło podaje liczby, oznaczana „szacunkowa"
-- [ ] Sygnalizacja ryzyka braków w panelu
+- [x] Migracja i encje historii sprzedaży i zapasu (`V12`, `sales_daily`)
+- [~] Import sprzedaży z zamówień Allegro (`orders:read`): kod i testy z mockiem gotowe, nieweryfikowane na prawdziwym sandboksie (mapowanie pól `/order/checkout-forms`)
+- [x] Generator danych testowych sprzedaży (trend, spadek w weekend, szum; nie nadpisuje danych z importu)
+- [x] Obliczanie WMA dziennej sprzedaży (okno 14 dni, wagi liniowe)
+- [x] `dni_do_wyczerpania = zapas / WMA`
+- [x] Obsługa braku historii i zerowej sprzedaży
+- [x] Prognoza dla stanów dostawcy tylko gdy źródło podaje liczby, oznaczana „szacunkowa"
+- [x] Sygnalizacja ryzyka braków w panelu (zakładka Prognozy)
+- [x] Drugi sposób liczenia: tempo spadku stanu u dostawcy z odczytów (`SupplierDepletion`), ryzyko według szybszego z dwóch, w panelu widać, który zdecydował
+- [x] Prognoza w ujęciu źródłowym: wiersz to oferta dostawcy, zapas z odczytu (nie szacunek), wykres stanu w czasie, sprzedaż z powiązanych ofert (zestaw razy ilość składnika); etykieta „U źródła N szt., starczy na X dni” na liście ofert własnych
+- [x] Rezerwacja stanu (dropshipping): import zamówień z Allegro (`source_order`, V13), sprzedane a niekupione u źródła sztuki pomniejszają stan oferty i zestawu, okno rezerwacji 24 h, przycisk „Kupiłem u źródła” i cofnięcie, zwolnienie rezerwacji po anulowaniu, uwzględnienie w prognozie, zakładka Zamówienia
+- [~] Rezerwacja i import zamówień nieweryfikowane na prawdziwym sandboksie (pola `/order/checkout-forms`, zakres `orders:read`)
 
 ### Weryfikacja i dokumentacja
 
-- [ ] Pomiar błędu WMA względem zwykłej średniej (bez użycia danych z przyszłości)
+- [x] Pomiar błędu WMA względem zwykłej średniej (bez użycia danych z przyszłości)
 - [ ] Scenariusze błędów: niedostępne źródło, brak kursu, `429`, przerwane połączenie, skutki ponowień
 - [ ] Aktualizacja README (stan funkcji, endpointy, uruchomienie)
 - [ ] Dokumentacja pracy: architektura, wyniki, ograniczenia (odczyt cudzych ofert na produkcji wymaga zweryfikowanej aplikacji)
+
+## Później: powiadomienia i alternatywy dla źródła
+
+- [~] Powiadomienia e-mail o niskim stanie oferty źródłowej: jeden zbiorczy mail po synchronizacji (próg `NOTIFY_LOW_STOCK_UNITS` albo wysokie ryzyko z prognozy, stan po odjęciu rezerwacji), bez powtarzania, ponowny po uzupełnieniu zapasu; panel w zakładce Prognozy (wiadomość próbna, otwarte alerty). Testy z atrapą wysyłki; wysyłka przez Gmail (hasło aplikacji, port 587) potwierdzona wiadomością próbną. Do sprawdzenia: alert na prawdziwych danych. Konfiguracja poczty w `.env` (`MAIL_*`, `NOTIFY_*`), WP wymaga portu 465 i `MAIL_SSL=true`, ale logowanie przez SMTP nie powiodło się. Inne kanały (np. Telegram) jako kolejne implementacje `NotificationSender`.
+- [ ] Znajdowanie zamiennika i najtańszej oferty produktu źródłowego: wyszukanie tego samego produktu u innych sprzedawców (EAN, nazwa), porównanie ceny i dostępności, propozycja przełączenia powiązania (zmianę zatwierdza użytkownik). Na produkcji odczyt cudzych ofert wymaga zweryfikowanej aplikacji, więc na początku sandbox i dane testowe
 
 ## Później: kolejne integracje
 

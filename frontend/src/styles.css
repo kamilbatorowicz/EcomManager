@@ -406,9 +406,6 @@
 .field-inline { display: inline-flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--muted); }
 .forecast-note { margin-top: 4px; font-size: .84rem; color: #8a5a00; max-width: 46ch; }
 .estimate { font-size: .78rem; }
-.sparkline { display: block; }
-.spark-bar { fill: #548a70; }
-.spark-zero { fill: #cdd8d0; }
 .runway-cell { display: flex; flex-direction: column; gap: 5px; min-width: 130px; }
 .runway-value { font-variant-numeric: tabular-nums; font-weight: 600; color: #17332a; }
 .runway { position: relative; height: 6px; border-radius: 3px; background: #e6ece8; overflow: visible; }
@@ -424,3 +421,12 @@
 .forecast-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .generator-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .generator-fields .btn { width: auto; }
+.stockline { display: block; }
+.stockline-path { stroke: #548a70; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.stockline-dot { fill: #17332a; }
+.linked-list { margin: 0 0 10px; padding-left: 18px; font-size: .92rem; }
+.linked-list li { margin: 2px 0; }
+.source-hint { white-space: nowrap; }
+.order-components { margin: 0; padding: 0; list-style: none; }
+.order-components li { margin: 2px 0; }
+.order-components a { text-decoration: underline; text-underline-offset: 2px; }
