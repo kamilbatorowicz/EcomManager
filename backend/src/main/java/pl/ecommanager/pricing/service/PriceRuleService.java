@@ -6,7 +6,6 @@ import java.time.LocalDate;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import pl.ecommanager.catalog.model.ObservationStatus;
