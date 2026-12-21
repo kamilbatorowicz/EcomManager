@@ -1,4 +1,17 @@
 spring:
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      # port 587: MAIL_STARTTLS=true, MAIL_SSL=false; port 465 (np. WP): MAIL_SSL=true, MAIL_STARTTLS=false
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
+      mail.smtp.ssl.enable: ${MAIL_SSL:false}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
   application:
     name: ecom-manager
   config:
@@ -22,14 +35,43 @@ server:
         same-site: lax
 
 allegro:
+  # maksymalna liczba zapytań do API Allegro na sekundę (jeden limit dla obu kont)
+  rate-limit-per-second: ${ALLEGRO_RATE_LIMIT_PER_SECOND:10}
   client-id: ${ALLEGRO_CLIENT_ID:}
   client-secret: ${ALLEGRO_CLIENT_SECRET:}
   user-agent: ${ALLEGRO_USER_AGENT:}
   token-encryption-key: ${ALLEGRO_TOKEN_ENCRYPTION_KEY:}
   redirect-uri: http://localhost:8080/api/integrations/allegro/callback
   frontend-uri: http://localhost:5173
+  debug: ${ALLEGRO_DEBUG:false}
+
+supplier:
+  mock: ${SUPPLIER_MOCK:false}
+  allegro:
+    enabled: ${SUPPLIER_ALLEGRO:false}
+
+fx:
+  nbp-url: https://api.nbp.pl/api
+  rate-limit-per-second: ${FX_RATE_LIMIT_PER_SECOND:2}
+  currencies: EUR,USD,GBP,CZK
+  max-age-days: 4
+  refresh:
+    enabled: ${FX_REFRESH_ENABLED:true}
+    initial-delay-ms: 5000
+    delay-ms: 21600000
+
+sync:
+  enabled: ${SYNC_ENABLED:false}
+  auto-push: ${SYNC_AUTO_PUSH:false}
+  interval-minutes: ${SYNC_INTERVAL_MINUTES:30}
+  max-observation-age: PT6H
+  scheduler:
+    enabled: true
 
 management:
+  health:
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -37,3 +79,25 @@ management:
   endpoint:
     health:
       show-details: never
+
+# Prognozy sprzedaży: okno WMA w dniach, próg wysokiego ryzyka braków, minimum dni historii do uznania prognozy za
+# wiarygodną; generator danych testowych sprzedaży (do wyłączenia poza środowiskiem deweloperskim).
+forecast:
+  window-days: ${FORECAST_WINDOW_DAYS:14}
+  risk-days: ${FORECAST_RISK_DAYS:7}
+  min-reliable-days: ${FORECAST_MIN_RELIABLE_DAYS:7}
+  generator-enabled: ${FORECAST_GENERATOR:true}
+
+# Rezerwacja: tyle godzin sprzedana, a niekupiona u źródła sztuka pomniejsza stan oferty (potem zakładamy, że kupiona).
+orders:
+  reservation-hours: ${ORDERS_RESERVATION_HOURS:24}
+
+# Powiadomienia e-mail o niskim stanie u dostawcy. Poczta działa tylko po ustawieniu MAIL_HOST i NOTIFY_EMAIL_TO w .env;
+# bez nich aplikacja pracuje normalnie, bez wysyłki.
+notifications:
+  enabled: ${NOTIFY_ENABLED:false}
+  # dodatkowy stały próg w sztukach (0 = wyłączony); główny powód alertu to wysokie ryzyko braku z prognozy
+  low-stock-units: ${NOTIFY_LOW_STOCK_UNITS:0}
+  email:
+    to: ${NOTIFY_EMAIL_TO:}
+    from: ${NOTIFY_EMAIL_FROM:}

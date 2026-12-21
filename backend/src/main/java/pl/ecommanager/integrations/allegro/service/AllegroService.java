@@ -4,6 +4,7 @@ import pl.ecommanager.integrations.allegro.client.AllegroClient;
 import pl.ecommanager.integrations.allegro.config.AllegroProperties;
 import pl.ecommanager.integrations.allegro.persistence.AllegroConnection;
 import pl.ecommanager.integrations.allegro.persistence.AllegroConnectionRepository;
+import pl.ecommanager.integrations.allegro.persistence.AllegroRole;
 import pl.ecommanager.integrations.allegro.security.TokenCipher;
 
 import java.time.Instant;
@@ -29,10 +30,15 @@ public class AllegroService {
 
     @Transactional(readOnly = true)
     public Status status() {
+        return status(AllegroRole.SALES);
+    }
+
+    @Transactional(readOnly = true)
+    public Status status(AllegroRole role) {
         if (!properties.configured()) {
             return new Status("NOT_CONFIGURED", null, null);
         }
-        AllegroConnection connection = repository.findById(1L).orElseThrow();
+        AllegroConnection connection = repository.findById(role.connectionId()).orElseThrow();
         if (connection.getAccessToken() == null) {
             return new Status(connection.getLastError() == null ? "DISCONNECTED" : "REAUTH_REQUIRED", connection.getLogin(), null);
         }
@@ -42,9 +48,29 @@ public class AllegroService {
         return new Status(connection.getLastError() == null ? "CONNECTED" : "REFRESH_ERROR", connection.getLogin(), connection.getExpiresAt());
     }
 
+    @Transactional(readOnly = true)
+    public String accessToken() {
+        return accessToken(AllegroRole.SALES);
+    }
+
+    @Transactional(readOnly = true)
+    public String accessToken(AllegroRole role) {
+        AllegroConnection connection = repository.findById(role.connectionId()).orElseThrow();
+        if (connection.getAccessToken() == null || connection.getExpiresAt() == null
+                || !connection.getExpiresAt().isAfter(Instant.now())) {
+            throw new IllegalStateException("Brak ważnego tokenu Allegro. Połącz konto ponownie.");
+        }
+        return cipher.decrypt(connection.getAccessToken());
+    }
+
     @Transactional
     public void connect(String code, String verifier) {
-        AllegroConnection connection = repository.lockConnection();
+        connect(AllegroRole.SALES, code, verifier);
+    }
+
+    @Transactional
+    public void connect(AllegroRole role, String code, String verifier) {
+        AllegroConnection connection = repository.lockConnection(role.connectionId());
         AllegroClient.TokenResponse tokens = client.exchange(code, verifier);
         AllegroClient.Account account = client.me(tokens.accessToken());
         if (account == null || account.id() == null || account.login() == null) {
@@ -55,13 +81,31 @@ public class AllegroService {
         saveTokens(connection, tokens);
     }
 
+    /** Usuwa zapisane konto i tokeny danej roli. Nie unieważnia tokenów po stronie Allegro. */
+    @Transactional
+    public void disconnect(AllegroRole role) {
+        AllegroConnection connection = repository.lockConnection(role.connectionId());
+        connection.setAccountId(null);
+        connection.setLogin(null);
+        connection.setAccessToken(null);
+        connection.setRefreshToken(null);
+        connection.setExpiresAt(null);
+        connection.setLastError(null);
+    }
+
     @Scheduled(fixedDelayString = "${allegro.refresh-delay-ms:60000}", initialDelayString = "${allegro.refresh-delay-ms:60000}")
     @Transactional
     public void refreshExpiringToken() {
         if (!properties.configured()) {
             return;
         }
-        AllegroConnection connection = repository.lockConnection();
+        for (AllegroRole role : AllegroRole.values()) {
+            refreshExpiringToken(role);
+        }
+    }
+
+    private void refreshExpiringToken(AllegroRole role) {
+        AllegroConnection connection = repository.lockConnection(role.connectionId());
         if (connection.getRefreshToken() == null || connection.getExpiresAt().isAfter(Instant.now().plusSeconds(120))) {
             return;
         }

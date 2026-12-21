@@ -1,0 +1,371 @@
+import { Fragment, useEffect, useState } from 'react'
+import Notice from './Notice.jsx'
+import { useConfirm } from './ConfirmDialog.jsx'
+import { PlatformFilter, PlatformTag } from './PlatformFilter.jsx'
+import { platforms } from './platforms.js'
+import StatusChip from './StatusChip.jsx'
+import { money } from './format.js'
+
+async function call(path, options) {
+  const response = await fetch(path, options)
+  if (response.status === 204) return null
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.message || `Błąd ${response.status}`)
+  return data
+}
+
+/** Stan, jaki oferta powinna mieć wg ostatniego odczytu oferty źródłowej (null, gdy nie da się go ustalić). */
+export function wantedQuantity(latest) {
+  if (!latest) return null
+  if (latest.status === 'NOT_FOUND' || latest.status === 'UNAVAILABLE') return 0
+  if (latest.status !== 'OK') return null
+  if (latest.available === false) return 0
+  return latest.quantity == null ? null : Math.max(0, latest.quantity)
+}
+
+// Kolejność ważności ryzyka; UNKNOWN na końcu, żeby znane ryzyko wygrywało z brakiem danych.
+const RISK_ORDER = ['OUT', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN']
+const RISK_TONE = { OUT: 'bad', HIGH: 'bad', MEDIUM: 'wait', LOW: 'ok', UNKNOWN: 'off' }
+
+/** Najgorsza prognoza spośród źródeł, z których składa się oferta (dla zestawu: najszybciej kończący się składnik). */
+function worstForecast(forecasts, salesOfferId) {
+  const own = forecasts.filter((f) => f.linked?.some((l) => l.salesOfferId === salesOfferId))
+  return own.sort((a, b) => RISK_ORDER.indexOf(a.risk) - RISK_ORDER.indexOf(b.risk)
+    || (a.daysToStockout ?? Infinity) - (b.daysToStockout ?? Infinity))[0]
+}
+
+function SourceStockHint({ forecast }) {
+  if (!forecast) return null
+  let text
+  if (forecast.stock == null) text = 'U źródła: brak danych o stanie'
+  else if (forecast.risk === 'OUT') text = 'U źródła brak towaru'
+  else if (forecast.daysToStockout == null) text = `U źródła ${forecast.stock} szt.`
+  else text = `U źródła ${forecast.stock} szt., starczy na ${Number(forecast.daysToStockout).toLocaleString('pl-PL', { maximumFractionDigits: 1 })} dni`
+  return <span className={`status status-${RISK_TONE[forecast.risk] ?? 'off'} source-hint`} title="Prognoza zapasu u dostawcy (zakładka Prognozy)">{text}</span>
+}
+
+export default function ChannelOffers({ onChange }) {
+  const [offers, setOffers] = useState(null)
+  const [links, setLinks] = useState([])
+  const [suppliers, setSuppliers] = useState([])
+  const [forecasts, setForecasts] = useState([])
+  const [choice, setChoice] = useState({})
+  const [loading, setLoading] = useState(false)
+  const [platform, setPlatform] = useState('all')
+  const [notice, setNotice] = useState('')
+  const [confirm, confirmDialog] = useConfirm()
+  const [error, setError] = useState('')
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [channelOffers, salesOffers, supplierOffers, forecast] = await Promise.all([
+        call('/api/sales-channels/allegro/offers'),
+        call('/api/sales-offers'),
+        call('/api/supplier-offers'),
+        // Prognoza jest dodatkiem: jej błąd nie może zablokować listy ofert.
+        call('/api/forecast').catch(() => ({ forecasts: [] })),
+      ])
+      setForecasts(forecast.forecasts ?? [])
+      setOffers(channelOffers)
+      setLinks(salesOffers)
+      setSuppliers(supplierOffers)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const act = async (action, message) => {
+    setError('')
+    setNotice('')
+    try {
+      await action()
+      setNotice(message)
+      await load()
+      onChange?.()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  useEffect(() => { load() }, [])
+
+  const link = (externalId) =>
+    act(() => call('/api/sales-offers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ supplierOfferId: Number(choice[externalId]), externalId }),
+    }), 'Oferty zostały powiązane.')
+
+  const [pushing, setPushing] = useState(null)
+  const pushStock = async (linked) => {
+    setError('')
+    setNotice('')
+    setPushing(linked.id)
+    try {
+      const result = await call(`/api/sales-offers/${linked.id}/push-quantity`, { method: 'POST' })
+      setNotice(`Stan oferty „${linked.title}” zmieniony na ${result.quantity} szt.`)
+    } catch (e) {
+      setError(`Nie udało się zmienić stanu „${linked.title}”: ${e.message}`)
+    } finally {
+      setPushing(null)
+      await load()
+    }
+  }
+
+  // Zestaw: jedna oferta własna złożona z kilku ofert źródłowych (każda w podanej liczbie sztuk).
+  const [composer, setComposer] = useState(null)
+  const openComposer = (externalId) => setComposer({ externalId, discount: '', rows: [{ supplierOfferId: '', quantity: 1 }, { supplierOfferId: '', quantity: 1 }] })
+  const setRow = (index, patch) => setComposer({ ...composer, rows: composer.rows.map((row, i) => (i === index ? { ...row, ...patch } : row)) })
+  const composerValid = composer && composer.rows.length >= 2
+    && composer.rows.every((row) => row.supplierOfferId && Number(row.quantity) >= 1)
+    && new Set(composer.rows.map((row) => row.supplierOfferId)).size === composer.rows.length
+    && discountValid(composer.discount)
+  const createBundle = async () => {
+    await act(() => call('/api/sales-offers/bundle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        externalId: composer.externalId,
+        components: composer.rows.map((row) => ({ supplierOfferId: Number(row.supplierOfferId), quantity: Number(row.quantity) })),
+        discountRate: percentToRate(composer.discount),
+      }),
+    }), 'Zestaw został utworzony.')
+    setComposer(null)
+  }
+
+  const resume = async (linked) => {
+    setError('')
+    setNotice('')
+    setPushing(linked.id)
+    try {
+      await call(`/api/sales-offers/${linked.id}/resume`, { method: 'POST' })
+      setNotice(`Oferta „${linked.title}” została wznowiona.`)
+    } catch (e) {
+      setError(`Nie udało się wznowić „${linked.title}”: ${e.message}`)
+    } finally {
+      setPushing(null)
+      await load()
+    }
+  }
+
+  // Rabat zestawu: wpisywany w procentach, w API jest ułamkiem (10% = 0.1).
+  const discountValid = (text) => text === '' || (Number(text) >= 0 && Number(text) < 100)
+  const percentToRate = (text) => (text === '' ? 0 : Number((Number(text) / 100).toFixed(4)))
+  const [discountDraft, setDiscountDraft] = useState({})
+  const saveDiscount = (linked) => {
+    const text = discountDraft[linked.id]
+    return act(() => call(`/api/sales-offers/${linked.id}/discount`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rate: percentToRate(text) }),
+    }), 'Rabat zestawu został zapisany. Nowa cena trafi na Allegro po wysłaniu ceny albo synchronizacji.')
+      .then(() => setDiscountDraft(({ [linked.id]: _removed, ...rest }) => rest))
+  }
+
+  const setAutoResume = (linked, enabled) => act(() => call(`/api/sales-offers/${linked.id}/auto-resume`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  }), enabled ? 'Automatyczne wznawianie włączone.' : 'Automatyczne wznawianie wyłączone.')
+
+  // Ręczne zakończenie oferty na Allegro (END). Nie wymaga powiązania; aplikacja nie wznawia takiej oferty.
+  const [ending, setEnding] = useState(null)
+  const endOffer = async (offer) => {
+    const ok = await confirm({
+      title: 'Zakończyć ofertę na Allegro?',
+      message: `„${offer.title}” przestanie być aktywna.`,
+      details: 'Aplikacja nie wznowi tej oferty. Wznowisz ją tylko ręcznie w Allegro.',
+      confirmLabel: 'Zakończ ofertę',
+      danger: true,
+    })
+    if (!ok) return
+    setError('')
+    setNotice('')
+    setEnding(offer.externalId)
+    try {
+      await call(`/api/sales-channels/allegro/offers/${offer.externalId}/end`, { method: 'POST' })
+      setNotice(`Oferta „${offer.title}” została zakończona na Allegro.`)
+    } catch (e) {
+      setError(`Nie udało się zakończyć „${offer.title}”: ${e.message}`)
+    } finally {
+      setEnding(null)
+      await load()
+    }
+  }
+
+  const unlink = (id) => act(() => call(`/api/sales-offers/${id}`, { method: 'DELETE' }), 'Powiązanie zostało usunięte.')
+
+  // Ta lista pochodzi z konta Allegro; kolejne platformy dołożą swoje oferty tutaj.
+  const allegro = platforms.find((p) => p.key === 'allegro')
+  const shown = (offers ?? []).filter(() => platform === 'all' || platform === 'allegro')
+  // Powiązania z ofertami, których konto Allegro już nie zwraca (np. wyczyszczone przez sandbox).
+  const orphans = offers && (platform === 'all' || platform === 'allegro')
+    ? links.filter((l) => !offers.some((o) => o.externalId === l.externalId))
+    : []
+
+  return (
+    <section className="panel" aria-labelledby="channel-title">
+      <header className="tile-head">
+        <div>
+          <h3 id="channel-title">Moje oferty</h3>
+          <p className="muted">Oferty z Twojego konta Allegro. Powiąż je z ofertą źródłową albo złóż z kilku źródeł zestaw.</p>
+        </div>
+        <button type="button" className="btn" onClick={load} disabled={loading}>{loading ? 'Odświeżanie…' : 'Odśwież'}</button>
+      </header>
+      <PlatformFilter value={platform} onChange={setPlatform} />
+      {notice && <Notice role="status">{notice}</Notice>}
+      {error && <Notice className="error" role="alert">{error}</Notice>}
+      {loading && !offers && <p className="muted">Pobieranie ofert…</p>}
+      {offers && (shown.length === 0 && orphans.length === 0 ? <p className="muted">Brak ofert na tej platformie.</p> : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Oferta</th><th>ID</th><th className="num">Cena</th><th className="num">Stan</th><th>Status</th><th>Powiązanie</th></tr></thead>
+            <tbody>
+              {shown.map((o) => {
+                const linked = links.find((l) => l.externalId === o.externalId)
+                const bundle = linked?.components?.length > 0
+                const wanted = linked && !bundle ? wantedQuantity(suppliers.find((s) => s.id === linked.supplierOfferId)?.latest) : null
+                const inSync = wanted != null && o.quantity != null && wanted === o.quantity
+                return (
+                  <Fragment key={o.externalId}>
+                  <tr>
+                    <td>
+                      <div className="cell-title">{o.title}</div>
+                      <PlatformTag platform={allegro} />
+                    </td>
+                    <td className="mono">{o.externalId}</td>
+                    <td className="num">{money(o.price, o.currency)}</td>
+                    <td className="num">{o.quantity ?? '—'}</td>
+                    <td><StatusChip status={o.status} /></td>
+                    <td><div className="row-actions">
+                      {linked ? (
+                        <>
+                          {bundle ? (
+                            <span className="link-title">
+                              Zestaw: {linked.components.map((c) => `${c.title} × ${c.quantity}`).join(' + ')}
+                              {linked.endedBySystem && <span className="muted"> — zakończona, brakuje składnika</span>}
+                            </span>
+                          ) : (
+                            <span className="link-title">{linked.supplierTitle ?? `oferta źródłowa #${linked.supplierOfferId}`}</span>
+                          )}
+                          <SourceStockHint forecast={worstForecast(forecasts, linked.id)} />
+                          {bundle && linked.endedBySystem && (
+                            <button type="button" className="btn" disabled={pushing === linked.id} onClick={() => resume(linked)}
+                              title="Aktywuj ofertę na Allegro i ustaw stan z dostępnych składników">Wznów</button>
+                          )}
+                          {bundle && (() => {
+                            const current = String(Number(((linked.discountRate ?? 0) * 100).toFixed(2)))
+                            const draft = discountDraft[linked.id] ?? current
+                            return (
+                              <span className="discount-edit">
+                                <label className="muted" htmlFor={`discount-${linked.id}`}>Rabat</label>
+                                <input id={`discount-${linked.id}`} type="number" min="0" max="99.99" step="0.5" className="qty"
+                                  value={draft} onChange={(e) => setDiscountDraft({ ...discountDraft, [linked.id]: e.target.value })} />
+                                <span className="muted">%</span>
+                                {draft !== current && (
+                                  <button type="button" className="btn" disabled={!discountValid(draft)} onClick={() => saveDiscount(linked)}>Zapisz</button>
+                                )}
+                              </span>
+                            )
+                          })()}
+                          {bundle && (
+                            <label className="check" title="Wznów ofertę po dwóch kolejnych synchronizacjach, w których wszystkie składniki są dostępne">
+                              <input type="checkbox" checked={linked.autoResume} onChange={(e) => setAutoResume(linked, e.target.checked)} />
+                              Wznawiaj automatycznie
+                            </label>
+                          )}
+                          <button type="button" className="btn" disabled={pushing === linked.id || inSync || (bundle && linked.endedBySystem)}
+                            title={inSync ? 'Stan na Allegro jest już zgodny z ofertą źródłową' : 'Wyślij na Allegro stan z oferty źródłowej'} onClick={() => pushStock(linked)}>
+                            {pushing === linked.id ? 'Wysyłanie…' : 'Zaktualizuj stan'}
+                          </button>
+                          <button type="button" className="btn" onClick={() => unlink(linked.id)}>Rozłącz</button>
+                        </>
+                      ) : suppliers.length === 0 ? (
+                        <span className="muted link-title">Dodaj ofertę źródłową</span>
+                      ) : (
+                        <>
+                          <select className="link-title" aria-label="Oferta źródłowa" value={choice[o.externalId] ?? ''}
+                            onChange={(e) => setChoice({ ...choice, [o.externalId]: e.target.value })}>
+                            <option value="">Wybierz ofertę źródłową</option>
+                            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+                          </select>
+                          <button type="button" className="btn btn-wide" disabled={!choice[o.externalId]} onClick={() => link(o.externalId)}>Powiąż</button>
+                          {suppliers.length >= 2 && (
+                            <button type="button" className="btn btn-wide" onClick={() => openComposer(o.externalId)}>Złóż zestaw</button>
+                          )}
+                        </>
+                      )}
+                      {o.status === 'ACTIVE' && (
+                        <button type="button" className="btn btn-quiet" disabled={ending === o.externalId} onClick={() => endOffer(o)}>
+                          {ending === o.externalId ? 'Kończenie…' : 'Zakończ ofertę'}
+                        </button>
+                      )}
+                    </div></td>
+                  </tr>
+                  {composer?.externalId === o.externalId && !linked && (
+                    <tr key={`composer-${o.externalId}`}>
+                      <td colSpan={6}>
+                        <fieldset className="composer">
+                          <legend>Zestaw „{o.title}” — z czego się składa</legend>
+                          {composer.rows.map((row, index) => (
+                            <div className="row-actions" key={index}>
+                              <select className="link-title" aria-label={`Składnik ${index + 1}`} value={row.supplierOfferId}
+                                onChange={(e) => setRow(index, { supplierOfferId: e.target.value })}>
+                                <option value="">Wybierz ofertę źródłową</option>
+                                {suppliers.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+                              </select>
+                              <input type="number" min="1" className="qty" aria-label={`Liczba sztuk składnika ${index + 1}`} value={row.quantity}
+                                onChange={(e) => setRow(index, { quantity: e.target.value })} />
+                              <span className="muted">szt.</span>
+                              {composer.rows.length > 2 && (
+                                <button type="button" className="btn" onClick={() => setComposer({ ...composer, rows: composer.rows.filter((_, i) => i !== index) })}>Usuń</button>
+                              )}
+                            </div>
+                          ))}
+                          <div className="row-actions">
+                            <label className="muted" htmlFor="composer-discount">Rabat zestawu</label>
+                            <input id="composer-discount" type="number" min="0" max="99.99" step="0.5" className="qty" placeholder="0"
+                              value={composer.discount} onChange={(e) => setComposer({ ...composer, discount: e.target.value })} />
+                            <span className="muted">% (cena nie spadnie poniżej progu opłacalności)</span>
+                          </div>
+                          <div className="row-actions">
+                            <button type="button" className="btn" onClick={() => setComposer({ ...composer, rows: [...composer.rows, { supplierOfferId: '', quantity: 1 }] })}>Dodaj składnik</button>
+                            <button type="button" className="btn btn-wide" disabled={!composerValid} onClick={createBundle}>Utwórz zestaw</button>
+                            <button type="button" className="btn" onClick={() => setComposer(null)}>Anuluj</button>
+                          </div>
+                        </fieldset>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                )
+              })}
+              {orphans.map((l) => (
+                <tr key={`orphan-${l.id}`}>
+                  <td>
+                    <div className="cell-title">{l.title}</div>
+                    <PlatformTag platform={allegro} />
+                  </td>
+                  <td className="mono">{l.externalId}</td>
+                  <td className="num">{money(l.lastPrice, l.currency)}</td>
+                  <td className="num">{l.lastQuantity ?? '—'}</td>
+                  <td><StatusChip status="REMOVED" /></td>
+                  <td><div className="row-actions">
+                    <span className="link-title">{l.supplierTitle ?? `oferta źródłowa #${l.supplierOfferId}`}</span>
+                    <span className="muted link-title">Tej oferty nie ma już na koncie Allegro.</span>
+                    <button type="button" className="btn btn-wide" onClick={() => unlink(l.id)}>Rozłącz</button>
+                  </div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+      {confirmDialog}
+    </section>
+  )
+}

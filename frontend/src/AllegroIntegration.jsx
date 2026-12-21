@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
+import Notice from './Notice.jsx'
+import PlatformLogo from './PlatformLogo.jsx'
 
 const messages = {
   connected: 'Konto Allegro Sandbox zostało połączone.',
   invalid_state: 'Sesja łączenia wygasła lub jest nieprawidłowa. Rozpocznij ponownie.',
   denied: 'Allegro zwróciło access_denied. Spróbuj ponownie i zaakceptuj dostęp na ekranie zgody Allegro.',
-  invalid_scope: 'Allegro odrzuciło zakres uprawnień (invalid_scope). Sprawdź uprawnienie „Odczyt danych konta” w aplikacji na Sandboxie.',
+  invalid_scope: 'Allegro odrzuciło zakres uprawnień (invalid_scope). Sprawdź w aplikacji na Sandboxie uprawnienia: odczyt danych konta, odczyt i zapis ofert oraz odczyt zamówień.',
   invalid_request: 'Allegro odrzuciło parametry autoryzacji (invalid_request). Sprawdź adres przekierowania i typ aplikacji.',
   unauthorized_client: 'Allegro nie zezwala aplikacji na ten sposób logowania (unauthorized_client). Sprawdź typ aplikacji i Client ID na Sandboxie.',
   unsupported_response_type: 'Allegro nie obsługuje wybranego sposobu autoryzacji (unsupported_response_type). Sprawdź rejestrację aplikacji.',
@@ -23,20 +25,24 @@ const states = {
   REFRESH_ERROR: 'Konto jest połączone, ale ostatnia próba odświeżenia dostępu nie powiodła się.',
 }
 
-export default function AllegroIntegration() {
+function AllegroConnectionCard({ role, title }) {
   const [connection, setConnection] = useState(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [disconnecting, setDisconnecting] = useState(false)
   const [notice] = useState(() => {
     const url = new URL(window.location.href)
-    return messages[url.searchParams.get('allegro')] || ''
+    const noticeRole = url.searchParams.get('role') || 'SALES'
+    return noticeRole === role ? messages[url.searchParams.get('allegro')] || '' : ''
   })
 
   useEffect(() => {
     const url = new URL(window.location.href)
     if (url.searchParams.has('allegro')) {
       url.searchParams.delete('allegro')
+      url.searchParams.delete('role')
       window.history.replaceState(null, '', url.pathname + url.search + url.hash)
     }
 
@@ -45,7 +51,7 @@ export default function AllegroIntegration() {
 
     async function loadStatus() {
       try {
-        const response = await fetch('/api/integrations/allegro/status', {
+        const response = await fetch(`/api/integrations/allegro/status?role=${role}`, {
           signal: controller.signal,
           cache: 'no-store',
         })
@@ -69,13 +75,13 @@ export default function AllegroIntegration() {
       controller.abort()
       clearInterval(interval)
     }
-  }, [])
+  }, [role])
 
   async function connect() {
     setConnecting(true)
     setError('')
     try {
-      const response = await fetch('/api/integrations/allegro/authorize', { method: 'POST' })
+      const response = await fetch(`/api/integrations/allegro/authorize?role=${role}`, { method: 'POST' })
       if (!response.ok) throw new Error()
       const data = await response.json()
       window.location.assign(data.url)
@@ -86,22 +92,72 @@ export default function AllegroIntegration() {
   }
 
   const connected = connection?.state === 'CONNECTED' || connection?.state === 'REFRESH_ERROR'
+  const hasAccount = Boolean(connection?.login) && connection?.state !== 'NOT_CONFIGURED'
+
+  async function disconnect() {
+    setDisconnecting(true)
+    setError('')
+    try {
+      const response = await fetch(`/api/integrations/allegro/connection?role=${role}`, { method: 'DELETE' })
+      if (!response.ok) throw new Error()
+      setConfirming(false)
+      setConnection({ state: 'DISCONNECTED', login: null, expiresAt: null })
+    } catch {
+      setError('Nie udało się rozłączyć konta. Spróbuj ponownie.')
+    } finally {
+      setDisconnecting(false)
+    }
+  }
 
   return (
-    <section className="integration-section" aria-labelledby="allegro-title">
-      <h2 id="allegro-title">Allegro Sandbox</h2>
-      <div className="integration-card">
-        <div className="integration-details" aria-live="polite">
-          {loading && <p>Sprawdzanie połączenia z Allegro…</p>}
-          {connected && <p className="integration-account">Połączono z kontem <strong>{connection.login}</strong></p>}
-          {connection && states[connection.state] && <p>{states[connection.state]}</p>}
-          {notice && <p role="status">{notice}</p>}
-          {error && <p className="message-error" role="alert">{error}</p>}
-        </div>
+    <div className="integration-row">
+      <div className="integration-details" aria-live="polite">
+        <h3 className="integration-row-title">{title}</h3>
+        {loading && <p>Sprawdzanie połączenia z Allegro…</p>}
+        {connected && <p className="integration-account">Połączono z kontem <strong>{connection.login}</strong></p>}
+        {connection && states[connection.state] && <p>{states[connection.state]}</p>}
+        {notice && <Notice role="status">{notice}</Notice>}
+        {error && <Notice className="error" role="alert">{error}</Notice>}
+      </div>
+      <div className="integration-actions">
         <button className="button" onClick={connect}
           disabled={loading || connecting || !connection || connection.state === 'NOT_CONFIGURED'}>
-          {connecting ? 'Przekierowywanie…' : connected ? 'Połącz ponownie' : 'Połącz z Allegro Sandbox'}
+          {connecting ? 'Przekierowywanie…' : connected ? 'Połącz ponownie' : role === 'SUPPLIER' ? 'Połącz konto dostawcy' : 'Połącz z Allegro Sandbox'}
         </button>
+        {hasAccount && !confirming && (
+          <button type="button" className="button button-quiet" onClick={() => setConfirming(true)} disabled={disconnecting}>
+            Rozłącz konto
+          </button>
+        )}
+        {hasAccount && confirming && (
+          <span className="confirm-group" role="group" aria-label="Potwierdzenie rozłączenia">
+            <span className="muted">Usunąć zapisane połączenie?</span>
+            <button type="button" className="button button-danger" onClick={disconnect} disabled={disconnecting}>
+              {disconnecting ? 'Rozłączanie…' : 'Tak, rozłącz'}
+            </button>
+            <button type="button" className="button button-quiet" onClick={() => setConfirming(false)} disabled={disconnecting}>
+              Anuluj
+            </button>
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default function AllegroIntegration({ platform = { key: 'allegro', name: 'Allegro' } }) {
+  return (
+    <section className="integration-section" aria-label={platform.name}>
+      <div className="integration-card platform-card">
+        <div className="platform-card-header">
+          <PlatformLogo platform={platform} />
+          <div>
+            <h3 className="platform-card-title">Połączone konta</h3>
+            <p className="muted">Konto sprzedażowe zmienia ceny i stany, a konto dostawcy służy do odczytu ofert źródłowych.</p>
+          </div>
+        </div>
+        <AllegroConnectionCard role="SALES" title="Konto sprzedażowe (Sandbox)" />
+        <AllegroConnectionCard role="SUPPLIER" title="Konto dostawcy (Sandbox)" />
       </div>
     </section>
   )
