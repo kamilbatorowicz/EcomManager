@@ -121,7 +121,9 @@ public class SyncService {
             problems.add("zamówienia: " + e.getMessage());
         }
 
-        for (SupplierOffer offer : supplierOffers.list()) {
+        List<SupplierOffer> all = supplierOffers.list();
+        Set<Long> refreshFailed = new LinkedHashSet<>();
+        for (SupplierOffer offer : all) {
             try {
                 var refresh = supplierOffers.refresh(offer.getId());
                 refreshed++;
@@ -133,12 +135,22 @@ public class SyncService {
                     toPush.add(offer.getId());
                 }
             } catch (RuntimeException e) {
+                refreshFailed.add(offer.getId());
                 errors++;
                 problems.add("oferta źródłowa #" + offer.getId() + ": " + e.getMessage());
             }
         }
 
         if (doPush) {
+            // Sprawdzamy wszystkie źródła, nie tylko zmienione: wysyłka jest idempotentna (porównuje z ostatnią
+            // wartością, która dotarła na Allegro), więc nieudana wysyłka (429, 503, zerwane połączenie) jest
+            // ponawiana w kolejnym przebiegu, nawet gdy dostawca nic nie zmienił.
+            Set<Long> changedNow = new LinkedHashSet<>(toPush);
+            for (SupplierOffer offer : all) {
+                toPush.add(offer.getId());
+            }
+            // Źródło, którego nie udało się odczytać w tym przebiegu, zostawiamy w spokoju: nic nie wysyłamy.
+            toPush.removeAll(refreshFailed);
             for (Long supplierId : toPush) {
                 for (var sales : salesOffers.findBySupplierOfferId(supplierId)) {
                     // Ofertę zakończoną ręcznie zostawiamy w spokoju: wysyłka do zakończonej oferty kończy się błędem.
@@ -150,7 +162,8 @@ public class SyncService {
                             pricesSent++;
                         }
                     } catch (IllegalStateException e) {
-                        pushSkipped++;
+                        // wstrzymana (brak kursu, stare dane): liczymy tylko przy zmianie, nie w każdym przebiegu
+                        pushSkipped += changedNow.contains(supplierId) ? 1 : 0;
                     } catch (SalesChannelException e) {
                         errors++;
                         problems.add("cena oferty #" + sales.getId() + ": " + e.getMessage());
@@ -160,7 +173,7 @@ public class SyncService {
                             stocksSent++;
                         }
                     } catch (IllegalStateException e) {
-                        pushSkipped++;
+                        pushSkipped += changedNow.contains(supplierId) ? 1 : 0;
                     } catch (SalesChannelException e) {
                         errors++;
                         problems.add("stan oferty #" + sales.getId() + ": " + e.getMessage());

@@ -27,6 +27,8 @@ import pl.ecommanager.jobs.persistence.SyncExecutionRepository;
     "allegro.token-encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     "allegro.refresh-delay-ms=86400000",
     "supplier.mock=true",
+    // test używa adresu sandboksa Allegro, więc zmienna SUPPLIER_ALLEGRO=true w środowisku nie może włączyć prawdziwego źródła
+    "supplier.allegro.enabled=false",
     "source.retry-delay-ms=0"
 })
 @AutoConfigureMockMvc
