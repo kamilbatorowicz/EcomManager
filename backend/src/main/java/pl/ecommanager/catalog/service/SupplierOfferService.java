@@ -1,6 +1,5 @@
 package pl.ecommanager.catalog.service;
 
-import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Instant;

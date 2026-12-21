@@ -143,8 +143,8 @@ Założenia: oferty własne zakładasz ręcznie na koncie Allegro Sandbox. Syste
 
 - [x] Pomiar błędu WMA względem zwykłej średniej (bez użycia danych z przyszłości)
 - [x] Scenariusze błędów: niedostępne źródło (429, brak odczytu), brak lub stary kurs NBP (wstrzymanie ceny), `429`/`503`/przerwane połączenie przy wysyłce na Allegro, ponowienie nieudanej wysyłki w kolejnym przebiegu (poprawka: wcześniej ponawiane tylko po zmianie u dostawcy), podwójne oznaczenie zakupu, błąd poczty i importu zamówień nie psują przebiegu
-- [ ] Aktualizacja README (stan funkcji, endpointy, uruchomienie)
-- [ ] Dokumentacja pracy: architektura, wyniki, ograniczenia (odczyt cudzych ofert na produkcji wymaga zweryfikowanej aplikacji)
+- [x] Aktualizacja README (stan funkcji, endpointy, uruchomienie)
+- [x] Dokumentacja pracy (`docs/dokumentacja.md`): architektura, algorytmy, niezawodność, testy, wyniki WMA a SMA, ograniczenia (odczyt cudzych ofert na produkcji wymaga zweryfikowanej aplikacji)
 
 ## Później: powiadomienia i alternatywy dla źródła
 
