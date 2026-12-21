@@ -170,4 +170,25 @@ class SyncServiceResilienceTest {
         verify(stock, never()).pushQuantityIfChanged(any());
         verify(salesOffers, never()).findBySupplierOfferId(any());
     }
+    @Test
+    void notificationFailureIsReportedButDoesNotBreakTheRun() {
+        when(supplierOffers.list()).thenReturn(List.of());
+        when(alerts.evaluate()).thenReturn(new StockAlertService.Result(true, null, 1, 0, "Authentication failed"));
+
+        SyncService.Result result = service.run(true);
+
+        assertThat(result.errors()).isEqualTo(1);
+        assertThat(result.message()).contains("powiadomienia: Authentication failed");
+    }
+
+    @Test
+    void unexpectedNotificationErrorIsReportedButDoesNotBreakTheRun() {
+        when(supplierOffers.list()).thenReturn(List.of());
+        when(alerts.evaluate()).thenThrow(new IllegalStateException("baza niedostępna"));
+
+        SyncService.Result result = service.run(true);
+
+        assertThat(result.errors()).isEqualTo(1);
+        assertThat(result.message()).contains("powiadomienia: baza niedostępna");
+    }
 }

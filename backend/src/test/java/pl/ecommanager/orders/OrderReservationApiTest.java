@@ -274,4 +274,36 @@ class OrderReservationApiTest {
         doThrow(new SalesChannelException("Brak zakresu.", 403)).when(channel).listOrders(any());
         mvc.perform(post("/api/orders/import")).andExpect(status().isConflict());
     }
+    @Test
+    void markingPurchaseTwiceKeepsTheFirstMomentAndDoesNotResendStock() throws Exception {
+        String s = supplier("7792020", 5);
+        linked("R20", s);
+        importOrders(line("a", "R20", Duration.ofMinutes(5), 1));
+
+        mvc.perform(post("/api/orders/" + orderId("a") + "/purchase")).andExpect(status().isOk());
+        java.time.Instant first = jdbc.queryForObject("SELECT purchased_at FROM source_order WHERE external_line_id='a'",
+                java.time.Instant.class);
+        mvc.perform(post("/api/orders/" + orderId("a") + "/purchase")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.state").value("PURCHASED"))
+                .andExpect(jsonPath("$.stocksSent").value(0));
+
+        java.time.Instant second = jdbc.queryForObject(
+                "SELECT purchased_at FROM source_order WHERE external_line_id='a'", java.time.Instant.class);
+        org.junit.jupiter.api.Assertions.assertEquals(first, second);
+    }
+
+    @Test
+    void failedStockUpdateOnPurchaseKeepsTheMarkAndReportsTheProblem() throws Exception {
+        String s = supplier("7792021", 5);
+        linked("R21", s);
+        importOrders(line("a", "R21", Duration.ofMinutes(5), 2));
+        doThrow(new SalesChannelException("Allegro chwilowo niedostępne (HTTP 503).", 503)).doNothing().when(channel)
+                .updateQuantity(eq("R21"), org.mockito.ArgumentMatchers.anyInt());
+
+        mvc.perform(post("/api/orders/" + orderId("a") + "/purchase")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.order.state").value("PURCHASED"))
+                .andExpect(jsonPath("$.stocksSent").value(0))
+                .andExpect(jsonPath("$.problems[0]").value(org.hamcrest.Matchers.containsString("503")));
+        mvc.perform(get("/api/orders")).andExpect(jsonPath("$.orders[0].state").value("PURCHASED"));
+    }
 }
