@@ -1,6 +1,7 @@
 package pl.ecommanager.forecast;
 
 import static org.hamcrest.Matchers.closeTo;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -68,6 +69,9 @@ class ForecastApiTest {
         mvc.perform(post("/api/dev/mock-supplier/" + externalId).contentType(MediaType.APPLICATION_JSON)
                 .content(data)).andExpect(status().isOk());
         mvc.perform(post("/api/supplier-offers/" + id + "/refresh")).andExpect(status().isOk());
+        // zostaje tylko ostatni odczyt: wcześniejszy (domyślne dane mocka) wyglądałby jak spadek stanu
+        jdbc.update("DELETE FROM offer_observation WHERE supplier_offer_id = ? AND id < (SELECT MAX(id) FROM"
+                + " offer_observation WHERE supplier_offer_id = ?)", Long.parseLong(id), Long.parseLong(id));
         return id;
     }
 
@@ -93,7 +97,7 @@ class ForecastApiTest {
     }
 
     private String forecastPath(String id) {
-        return "$.forecasts[?(@.salesOfferId==" + id + ")]";
+        return "$.forecasts[?(@.linked[0].salesOfferId==" + id + ")]";
     }
 
     @Test
@@ -102,7 +106,7 @@ class ForecastApiTest {
         mvc.perform(get("/api/forecast")).andExpect(status().isOk())
                 .andExpect(jsonPath(forecastPath(id) + ".status").value("NO_HISTORY"))
                 .andExpect(jsonPath(forecastPath(id) + ".risk").value("UNKNOWN"))
-                .andExpect(jsonPath(forecastPath(id) + ".dailyRate").value((Object) null))
+                .andExpect(jsonPath(forecastPath(id) + ".ownRate").value((Object) null))
                 .andExpect(jsonPath("$.settings.windowDays").value(14));
     }
 
@@ -114,10 +118,20 @@ class ForecastApiTest {
         mvc.perform(get("/api/forecast")).andExpect(status().isOk())
                 .andExpect(jsonPath(forecastPath(id) + ".status").value("OK"))
                 .andExpect(jsonPath(forecastPath(id) + ".stock").value(40))
-                .andExpect(jsonPath(forecastPath(id) + ".estimated").value(true))
-                .andExpect(jsonPath(forecastPath(id) + ".historyDays").value(60))
+                .andExpect(jsonPath(forecastPath(id) + ".salesHistoryDays").value(60))
                 .andExpect(jsonPath(forecastPath(id) + ".reliable").value(true))
-                .andExpect(jsonPath(forecastPath(id) + ".recent", hasSize(1)));
+                .andExpect(jsonPath(forecastPath(id) + ".stockHistory", hasSize(1)));
+    }
+
+    @Test
+    void sourceRowListsLinkedOffersWithTheirContribution() throws Exception {
+        String id = linked("F2B", "7790102", "{\"price\":100.00,\"quantity\":40}");
+        generate(id, 30, 6, 0);
+        mvc.perform(get("/api/forecast"))
+                .andExpect(jsonPath(forecastPath(id) + ".linked[0].externalId").value(hasItem("F2B")))
+                .andExpect(jsonPath(forecastPath(id) + ".linked[0].bundle").value(hasItem(false)))
+                .andExpect(jsonPath(forecastPath(id) + ".linked[0].quantityPerSale").value(hasItem(1)))
+                .andExpect(jsonPath(forecastPath(id) + ".supplierOfferId").exists());
     }
 
     @Test
@@ -125,8 +139,10 @@ class ForecastApiTest {
         String id = linked("F3", "7790003", "{\"price\":100.00,\"quantity\":40}");
         generate(id, 30, 8, 0);
         String body = mvc.perform(get("/api/forecast")).andReturn().getResponse().getContentAsString();
-        double rate = Double.parseDouble(body.replaceAll(".*?\"dailyRate\":([0-9.]+).*", "$1"));
-        double days = Double.parseDouble(body.replaceAll(".*?\"daysToStockout\":([0-9.]+).*", "$1"));
+        double rate = ((Number) ((net.minidev.json.JSONArray) com.jayway.jsonpath.JsonPath.read(body,
+                forecastPath(id) + ".ownRate")).get(0)).doubleValue();
+        double days = ((Number) ((net.minidev.json.JSONArray) com.jayway.jsonpath.JsonPath.read(body,
+                forecastPath(id) + ".daysToStockout")).get(0)).doubleValue();
         org.assertj.core.api.Assertions.assertThat(days).isCloseTo(40 / rate, org.assertj.core.data.Offset.offset(0.02));
     }
 
@@ -177,7 +193,7 @@ class ForecastApiTest {
     }
 
     @Test
-    void bundleStockIsTheNumberOfCompleteSets() throws Exception {
+    void bundleSalesCountTimesComponentQuantityOnEachSource() throws Exception {
         String s1 = supplier("7790010", "{\"price\":100.00,\"quantity\":10}");
         String s2 = supplier("7790011", "{\"price\":50.00,\"quantity\":7}");
         channelHas("FB1");
@@ -185,17 +201,30 @@ class ForecastApiTest {
                 .content("{\"externalId\":\"FB1\",\"components\":[{\"supplierOfferId\":" + s1
                         + ",\"quantity\":1},{\"supplierOfferId\":" + s2 + ",\"quantity\":2}]}"))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
-        generate(id, 30, 1, 0);
+        generate(id, 30, 4, 0);
+
+        String body = mvc.perform(get("/api/forecast")).andReturn().getResponse().getContentAsString();
+        double one = ((Number) ((net.minidev.json.JSONArray) com.jayway.jsonpath.JsonPath.read(body,
+                "$.forecasts[?(@.supplierOfferId==" + s1 + ")].ownRate")).get(0)).doubleValue();
+        double two = ((Number) ((net.minidev.json.JSONArray) com.jayway.jsonpath.JsonPath.read(body,
+                "$.forecasts[?(@.supplierOfferId==" + s2 + ")].ownRate")).get(0)).doubleValue();
+        org.assertj.core.api.Assertions.assertThat(one).isGreaterThan(0);
+        org.assertj.core.api.Assertions.assertThat(two).isCloseTo(2 * one, org.assertj.core.data.Offset.offset(0.02));
         mvc.perform(get("/api/forecast"))
-                .andExpect(jsonPath(forecastPath(id) + ".bundle").value(true))
-                .andExpect(jsonPath(forecastPath(id) + ".stock").value(3));
+                .andExpect(jsonPath("$.forecasts[?(@.supplierOfferId==" + s2 + ")].stock").value(hasItem(7)))
+                .andExpect(jsonPath("$.forecasts[?(@.supplierOfferId==" + s2 + ")].linked[0].bundle")
+                        .value(hasItem(true)))
+                .andExpect(jsonPath("$.forecasts[?(@.supplierOfferId==" + s2 + ")].linked[0].quantityPerSale")
+                        .value(hasItem(2)));
     }
 
     @Test
     void backtestComparesWmaWithPlainAverage() throws Exception {
         String id = linked("F10", "7790012", "{\"price\":100.00,\"quantity\":40}");
         generate(id, 60, 10, 80);
-        mvc.perform(get("/api/forecast/" + id + "/backtest")).andExpect(status().isOk())
+        Long supplierId = jdbc.queryForObject("SELECT supplier_offer_id FROM sales_offer WHERE id = ?", Long.class,
+                Long.valueOf(id));
+        mvc.perform(get("/api/forecast/" + supplierId + "/backtest")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.historyDays").value(60))
                 .andExpect(jsonPath("$.windowDays").value(14))
                 .andExpect(jsonPath("$.backtest.samples").value(46))

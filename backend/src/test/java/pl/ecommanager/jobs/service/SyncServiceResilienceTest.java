@@ -27,6 +27,8 @@ import pl.ecommanager.catalog.service.SupplierOfferService;
 import pl.ecommanager.jobs.model.ExecutionStatus;
 import pl.ecommanager.jobs.persistence.SyncExecution;
 import pl.ecommanager.jobs.persistence.SyncExecutionRepository;
+import pl.ecommanager.notifications.service.StockAlertService;
+import pl.ecommanager.orders.service.OrderService;
 import pl.ecommanager.pricing.service.PricePushService;
 
 /** Odporność przebiegu synchronizacji: blokada równoległych uruchomień i błędy pojedynczych ofert. */
@@ -36,10 +38,12 @@ class SyncServiceResilienceTest {
     private final PricePushService prices = mock(PricePushService.class);
     private final StockPushService stock = mock(StockPushService.class);
     private final BundleService bundles = mock(BundleService.class);
+    private final OrderService orders = mock(OrderService.class);
+    private final StockAlertService alerts = mock(StockAlertService.class);
     private final SyncExecutionRepository executions = mock(SyncExecutionRepository.class);
     private final SyncSettings settings = new SyncSettings(false, true, 30);
     private final SyncService service = new SyncService(supplierOffers, salesOffers, prices, stock, bundles,
-            executions, settings);
+            orders, alerts, executions, settings);
     private ExecutorService pool;
 
     @BeforeEach
@@ -47,6 +51,8 @@ class SyncServiceResilienceTest {
         pool = Executors.newSingleThreadExecutor();
         when(executions.save(any(SyncExecution.class))).thenAnswer(call -> call.getArgument(0));
         when(bundles.bundleIds()).thenReturn(List.of());
+        when(alerts.evaluate()).thenReturn(new StockAlertService.Result(false, null, 0, 0, null));
+        when(orders.importOrders()).thenReturn(new OrderService.ImportResult(0, 0, 0, 0));
     }
 
     @AfterEach
@@ -101,6 +107,34 @@ class SyncServiceResilienceTest {
 
         org.mockito.Mockito.doReturn(List.of()).when(supplierOffers).list();
         assertThat(service.run(false).skipped()).isFalse();
+    }
+
+    @Test
+    void orderImportFailureIsReportedButSuppliersAreStillRefreshed() {
+        when(orders.importOrders()).thenThrow(new IllegalStateException("brak zakresu orders:read"));
+        when(supplierOffers.list()).thenReturn(List.of(offer(1)));
+        when(supplierOffers.refresh(1L)).thenReturn(refreshed(1, RefreshOutcome.UNCHANGED));
+
+        SyncService.Result result = service.run(false);
+
+        assertThat(result.refreshed()).isEqualTo(1);
+        assertThat(result.errors()).isEqualTo(1);
+        assertThat(result.message()).contains("zamówienia: brak zakresu orders:read");
+    }
+
+    @Test
+    void suppliersWithRecentOrdersAreRecalculatedEvenWhenTheirOfferDidNotChange() {
+        when(orders.recentSupplierIds()).thenReturn(java.util.Set.of(1L));
+        when(supplierOffers.list()).thenReturn(List.of(offer(1)));
+        when(supplierOffers.refresh(1L)).thenReturn(refreshed(1, RefreshOutcome.UNCHANGED));
+        var sales = new pl.ecommanager.catalog.persistence.SalesOffer();
+        sales.setId(10L);
+        sales.setStatus(pl.ecommanager.catalog.model.SalesOfferStatus.ACTIVE);
+        when(salesOffers.findBySupplierOfferId(1L)).thenReturn(List.of(sales));
+
+        service.run(true);
+
+        verify(stock).pushQuantityIfChanged(10L);
     }
 
     @Test

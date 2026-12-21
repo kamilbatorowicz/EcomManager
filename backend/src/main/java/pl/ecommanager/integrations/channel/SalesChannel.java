@@ -1,6 +1,7 @@
 package pl.ecommanager.integrations.channel;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import pl.ecommanager.catalog.model.Platform;
@@ -20,6 +21,9 @@ public interface SalesChannel {
 
     /** Wznawia wcześniej zakończoną ofertę w kanale. */
     void activateOffer(String externalId);
+
+    /** Pozycje zamówień złożonych od podanego momentu, z identyfikatorem pozycji i czasem zakupu (bez anulowanych). */
+    List<ChannelOrderLine> listOrders(Instant since);
 
     /** Pozycje sprzedaży z zamówień złożonych od podanego dnia (bez zamówień anulowanych). */
     List<SaleLine> listSales(LocalDate from);

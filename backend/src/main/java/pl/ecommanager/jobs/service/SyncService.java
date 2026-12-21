@@ -16,6 +16,8 @@ import pl.ecommanager.catalog.service.RefreshOutcome;
 import pl.ecommanager.catalog.service.StockPushService;
 import pl.ecommanager.catalog.service.SupplierOfferService;
 import pl.ecommanager.integrations.channel.SalesChannelException;
+import pl.ecommanager.notifications.service.StockAlertService;
+import pl.ecommanager.orders.service.OrderService;
 import pl.ecommanager.jobs.model.ExecutionStatus;
 import pl.ecommanager.jobs.model.JobType;
 import pl.ecommanager.jobs.persistence.SyncExecution;
@@ -40,13 +42,18 @@ public class SyncService {
     private final PricePushService prices;
     private final StockPushService stock;
     private final BundleService bundles;
+    private final OrderService orders;
+    private final StockAlertService alerts;
     private final SyncExecutionRepository executions;
     private final SyncSettings settings;
     private final AtomicBoolean running = new AtomicBoolean();
 
     public SyncService(SupplierOfferService supplierOffers, SalesOfferRepository salesOffers, PricePushService prices,
-            StockPushService stock, BundleService bundles, SyncExecutionRepository executions, SyncSettings settings) {
+            StockPushService stock, BundleService bundles, OrderService orders, StockAlertService alerts,
+            SyncExecutionRepository executions, SyncSettings settings) {
         this.bundles = bundles;
+        this.orders = orders;
+        this.alerts = alerts;
         this.supplierOffers = supplierOffers;
         this.salesOffers = salesOffers;
         this.prices = prices;
@@ -98,8 +105,21 @@ public class SyncService {
         int pushSkipped = 0;
         int bundlesEnded = 0;
         int bundlesResumed = 0;
+        int ordersImported = 0;
+        int notificationsSent = 0;
         List<String> problems = new ArrayList<>();
         Set<Long> toPush = new LinkedHashSet<>();
+
+        // Najpierw sprzedaże: rezerwacje wpływają na stan, który wysyłamy do ofert.
+        try {
+            var imported = orders.importOrders();
+            ordersImported = imported.added();
+            // Rezerwacja zmienia stan także u dostawców, którzy sami się nie zmienili (nowe zamówienie, wygaśnięcie).
+            toPush.addAll(orders.recentSupplierIds());
+        } catch (RuntimeException e) {
+            errors++;
+            problems.add("zamówienia: " + e.getMessage());
+        }
 
         for (SupplierOffer offer : supplierOffers.list()) {
             try {
@@ -168,7 +188,22 @@ public class SyncService {
             }
         }
 
-        StringBuilder message = new StringBuilder("Odświeżono ").append(refreshed).append(" ofert (zmiany: ")
+        // Powiadomienia na końcu: stany i rezerwacje są już aktualne. Błąd poczty nie psuje synchronizacji.
+        try {
+            var alertResult = alerts.evaluate();
+            if (alertResult.error() != null) {
+                errors++;
+                problems.add("powiadomienia: " + alertResult.error());
+            } else if (alertResult.sent() > 0) {
+                notificationsSent = alertResult.sent();
+            }
+        } catch (RuntimeException e) {
+            errors++;
+            problems.add("powiadomienia: " + e.getMessage());
+        }
+
+        StringBuilder message = new StringBuilder(ordersImported > 0 ? "Nowe zamówienia: " + ordersImported + "; " : "")
+                .append("Odświeżono ").append(refreshed).append(" ofert (zmiany: ")
                 .append(changed).append(", niedostępne: ").append(unavailable).append(", błędy: ").append(errors)
                 .append(")");
         if (doPush) {
@@ -182,6 +217,9 @@ public class SyncService {
             }
         } else {
             message.append("; bez wysyłki na Allegro");
+        }
+        if (notificationsSent > 0) {
+            message.append("; powiadomienia e-mail: ").append(notificationsSent);
         }
         if (!problems.isEmpty()) {
             message.append(". ").append(String.join("; ", problems));

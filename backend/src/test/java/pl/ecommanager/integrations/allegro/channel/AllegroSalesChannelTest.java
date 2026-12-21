@@ -342,4 +342,34 @@ class AllegroSalesChannelTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> channel.listSales(java.time.LocalDate.of(2026, 12, 1)))
                 .isInstanceOf(SalesChannelException.class).hasMessageContaining("zamówień");
     }
+
+    @Test
+    void ordersCarryLineIdAndExactPurchaseInstant() {
+        String body = "{\"checkoutForms\":[{\"id\":\"form-1\",\"status\":\"READY_FOR_PROCESSING\",\"lineItems\":["
+                + "{\"id\":\"line-A\",\"offer\":{\"id\":\"111\"},\"quantity\":2,\"boughtAt\":\"2026-12-10T10:15:00.000Z\"},"
+                + "{\"offer\":{\"id\":\"222\"},\"quantity\":1,\"boughtAt\":\"2026-12-10T10:16:00.000Z\"}]},"
+                + "{\"id\":\"form-2\",\"status\":\"CANCELLED\",\"lineItems\":[{\"id\":\"line-C\",\"offer\":{\"id\":\"111\"},"
+                + "\"quantity\":9,\"boughtAt\":\"2026-12-10T11:00:00.000Z\"}]}]}";
+        when(client.get(eq("access"), eq("/order/checkout-forms"), anyMap())).thenReturn(new AllegroClient.Probe(200, body));
+
+        var orders = channel.listOrders(Instant.parse("2026-12-09T00:00:00Z"));
+
+        org.assertj.core.api.Assertions.assertThat(orders).containsExactly(
+                new pl.ecommanager.integrations.channel.ChannelOrderLine("line-A", "111",
+                        Instant.parse("2026-12-10T10:15:00Z"), 2),
+                new pl.ecommanager.integrations.channel.ChannelOrderLine("form-1:222:2", "222",
+                        Instant.parse("2026-12-10T10:16:00Z"), 1));
+    }
+
+    @Test
+    void ordersBeforeTheRequestedMomentAreIgnored() {
+        String body = "{\"checkoutForms\":[" + form("BOUGHT", "111", 1, "2026-12-10T10:00:00.000Z") + ","
+                + form("BOUGHT", "111", 1, "2026-12-10T14:00:00.000Z") + "]}";
+        when(client.get(eq("access"), eq("/order/checkout-forms"), anyMap())).thenReturn(new AllegroClient.Probe(200, body));
+
+        var orders = channel.listOrders(Instant.parse("2026-12-10T12:00:00Z"));
+
+        org.assertj.core.api.Assertions.assertThat(orders).hasSize(1);
+        org.assertj.core.api.Assertions.assertThat(orders.get(0).orderedAt()).isEqualTo(Instant.parse("2026-12-10T14:00:00Z"));
+    }
 }

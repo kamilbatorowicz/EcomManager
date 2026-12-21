@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -18,6 +19,7 @@ import pl.ecommanager.integrations.allegro.client.AllegroClient;
 import pl.ecommanager.integrations.allegro.persistence.AllegroRole;
 import pl.ecommanager.integrations.allegro.service.AllegroService;
 import pl.ecommanager.integrations.channel.ChannelOffer;
+import pl.ecommanager.integrations.channel.ChannelOrderLine;
 import pl.ecommanager.integrations.channel.SaleLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannelException;
@@ -86,10 +88,27 @@ public class AllegroSalesChannel implements SalesChannel {
      */
     @Override
     public List<SaleLine> listSales(LocalDate from) {
-        String token = service.accessToken(AllegroRole.SALES);
         ZoneId zone = ZoneId.of("Europe/Warsaw");
-        String since = from.atStartOfDay(zone).toOffsetDateTime().toInstant().toString();
         List<SaleLine> result = new ArrayList<>();
+        for (ChannelOrderLine line : fetchOrders(from.atStartOfDay(zone).toInstant())) {
+            LocalDate day = line.orderedAt().atZone(zone).toLocalDate();
+            if (!day.isBefore(from)) {
+                result.add(new SaleLine(line.externalId(), day, line.quantity()));
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public List<ChannelOrderLine> listOrders(Instant since) {
+        return fetchOrders(since);
+    }
+
+    /** Pozycje zamówień od podanego momentu, strona po stronie; zamówienia anulowane są pomijane. */
+    private List<ChannelOrderLine> fetchOrders(Instant sinceInstant) {
+        String token = service.accessToken(AllegroRole.SALES);
+        String since = sinceInstant.toString();
+        List<ChannelOrderLine> result = new ArrayList<>();
         int offset = 0;
         while (offset < MAX_ORDERS) {
             Map<String, String> query = new LinkedHashMap<>();
@@ -111,22 +130,29 @@ public class AllegroSalesChannel implements SalesChannel {
                 if ("CANCELLED".equals(form.path("status").asText())) {
                     continue;
                 }
+                int index = 0;
                 for (JsonNode line : form.path("lineItems")) {
+                    index++;
                     String offerId = line.path("offer").path("id").asText("");
                     String boughtAt = line.path("boughtAt").asText("");
                     int quantity = line.path("quantity").asInt(0);
                     if (offerId.isBlank() || boughtAt.isBlank() || quantity < 1) {
                         continue;
                     }
-                    LocalDate day;
+                    Instant orderedAt;
                     try {
-                        day = OffsetDateTime.parse(boughtAt).atZoneSameInstant(zone).toLocalDate();
+                        orderedAt = OffsetDateTime.parse(boughtAt).toInstant();
                     } catch (RuntimeException e) {
                         continue;
                     }
-                    if (!day.isBefore(from)) {
-                        result.add(new SaleLine(offerId, day, quantity));
+                    if (orderedAt.isBefore(sinceInstant)) {
+                        continue;
                     }
+                    String lineId = line.path("id").asText("");
+                    if (lineId.isBlank()) {
+                        lineId = form.path("id").asText("") + ":" + offerId + ":" + index;
+                    }
+                    result.add(new ChannelOrderLine(lineId, offerId, orderedAt, quantity));
                 }
             }
             if (forms.size() < PAGE_SIZE) {

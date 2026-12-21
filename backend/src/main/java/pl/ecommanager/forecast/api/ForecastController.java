@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
+import pl.ecommanager.catalog.service.SupplierOfferNotFoundException;
 import pl.ecommanager.forecast.service.ForecastService;
 import pl.ecommanager.forecast.service.SalesHistoryService;
 import pl.ecommanager.integrations.channel.SalesChannelException;
@@ -20,7 +21,7 @@ import pl.ecommanager.integrations.channel.SalesChannelException;
 @RequestMapping("/api/forecast")
 class ForecastController {
     record ForecastList(ForecastService.Settings settings, boolean generatorEnabled,
-            List<ForecastService.Forecast> forecasts) {
+            List<ForecastService.SourceForecast> forecasts) {
     }
 
     /** Wszystkie pola są opcjonalne; brakujące dostają wartości domyślne. */
@@ -43,9 +44,9 @@ class ForecastController {
         return new ForecastList(forecasts.settings(), history.generatorEnabled(), forecasts.forecastAll());
     }
 
-    @GetMapping("/{salesOfferId}/backtest")
-    ForecastService.BacktestResult backtest(@PathVariable Long salesOfferId) {
-        return forecasts.backtest(salesOfferId);
+    @GetMapping("/{supplierOfferId}/backtest")
+    ForecastService.BacktestResult backtest(@PathVariable Long supplierOfferId) {
+        return forecasts.backtest(supplierOfferId);
     }
 
     @PostMapping("/generate")
@@ -68,6 +69,11 @@ class ForecastController {
 
     @ExceptionHandler(SalesOfferNotFoundException.class)
     ResponseEntity<Map<String, String>> unknown(SalesOfferNotFoundException e) {
+        return error(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler(SupplierOfferNotFoundException.class)
+    ResponseEntity<Map<String, String>> unknownSupplier(SupplierOfferNotFoundException e) {
         return error(HttpStatus.NOT_FOUND, e.getMessage());
     }
 

@@ -2,6 +2,7 @@ package pl.ecommanager.catalog.service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import pl.ecommanager.catalog.model.ObservationStatus;
@@ -13,6 +14,7 @@ import pl.ecommanager.catalog.persistence.StockPush;
 import pl.ecommanager.catalog.persistence.StockPushRepository;
 import pl.ecommanager.catalog.persistence.SupplierOffer;
 import pl.ecommanager.integrations.channel.SalesChannel;
+import pl.ecommanager.orders.service.OrderService;
 import pl.ecommanager.integrations.channel.SalesChannelException;
 
 /** Wysyła stan magazynowy oferty źródłowej do powiązanej oferty w kanale i zapisuje historię prób. */
@@ -25,10 +27,12 @@ public class StockPushService {
     private final TransactionTemplate tx;
     private final ObservationFreshness freshness;
     private final SalesOfferParts parts;
+    private final OrderService orders;
 
     public StockPushService(SalesChannel channel, SalesOfferRepository salesOffers,
             OfferObservationRepository observations, StockPushRepository pushes, TransactionTemplate tx,
-            ObservationFreshness freshness, SalesOfferParts parts) {
+            ObservationFreshness freshness, SalesOfferParts parts, OrderService orders) {
+        this.orders = orders;
         this.freshness = freshness;
         this.parts = parts;
         this.channel = channel;
@@ -87,10 +91,13 @@ public class StockPushService {
         if (sources.isEmpty()) {
             throw new IllegalStateException("Oferta nie jest powiązana z ofertą źródłową.");
         }
+        // Sprzedane, a jeszcze niekupione u źródła sztuki są zarezerwowane i nie wchodzą do stanu oferty.
+        Map<Long, Integer> reserved = orders.reservedBySupplier();
         int result = Integer.MAX_VALUE;
         for (SalesOfferParts.Part part : sources) {
             freshness.require(part.supplier().getLastObservedAt());
-            result = Math.min(result, wantedQuantity(part.supplier()) / part.quantity());
+            int available = Math.max(0, wantedQuantity(part.supplier()) - reserved.getOrDefault(part.supplier().getId(), 0));
+            result = Math.min(result, available / part.quantity());
         }
         return result;
     }
