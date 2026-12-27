@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import pl.ecommanager.catalog.persistence.SupplierOffer;
@@ -25,6 +27,7 @@ class NotificationController {
     }
 
     record Overview(boolean enabled, String disabledReason, String recipient, int lowStockUnits,
+            int riskDays,
             List<AlertView> open, List<AlertView> resolved) {
     }
 
@@ -46,8 +49,21 @@ class NotificationController {
                 .forEach(o -> offers.put(o.getId(), o));
         var sender = alerts.sender();
         return new Overview(sender.enabled(), sender.disabledReason(), sender.recipientHint(),
-                alerts.settings().lowStockUnits(), open.stream().map(a -> view(a, offers)).toList(),
+                alerts.settings().lowStockUnits(), alerts.riskDays(), open.stream().map(a -> view(a, offers)).toList(),
                 resolved.stream().map(a -> view(a, offers)).toList());
+    }
+
+    record SettingsRequest(Integer lowStockUnits, Integer riskDays) {
+    }
+
+    /** Zapisuje progi powiadomień (sztuki i dni zapasu); obowiązują od razu i po restarcie. */
+    @PutMapping("/settings")
+    Map<String, Integer> saveSettings(@RequestBody SettingsRequest request) {
+        if (request == null || request.lowStockUnits() == null || request.riskDays() == null) {
+            throw new IllegalArgumentException("Podaj próg sztuk i liczbę dni zapasu.");
+        }
+        alerts.updateSettings(request.lowStockUnits(), request.riskDays());
+        return Map.of("lowStockUnits", alerts.settings().lowStockUnits(), "riskDays", alerts.riskDays());
     }
 
     /** Sprawdza stany od razu (poza synchronizacją) i wysyła zaległe powiadomienia. */
@@ -68,6 +84,11 @@ class NotificationController {
         return new AlertView(a.getId(), a.getSupplierOfferId(), offer == null ? null : offer.getTitle(),
                 offer == null ? null : offer.getExternalId(), a.getLevel().name(), a.getStock(), a.getDetectedAt(),
                 a.getNotifiedAt(), a.getResolvedAt(), a.getLastError());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    ResponseEntity<Map<String, String>> invalid(IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
     }
 
     @ExceptionHandler(IllegalStateException.class)

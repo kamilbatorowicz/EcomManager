@@ -65,7 +65,7 @@ Wymagane jest `p + m < 1`. Do obliczeń pieniężnych służy `BigDecimal`.
 
 ### Powiadomienia e-mail
 
-Po synchronizacji system wysyła jeden zbiorczy e-mail, gdy dla powiązanego źródła prognoza pokazuje wysokie ryzyko braku albo zapas wynosi zero (po odjęciu rezerwacji). Ten sam alert nie jest wysyłany ponownie. Wraca po uzupełnieniu zapasu i ponownym spadku albo gdy ryzyko wysokie zamieni się w brak towaru. Nieudana wysyłka jest ponawiana przy następnej synchronizacji. W zakładce Prognozy jest wiadomość próbna i lista otwartych alertów.
+Po synchronizacji system wysyła jeden zbiorczy e-mail, gdy dla powiązanego źródła prognoza pokazuje wysokie ryzyko braku albo zapas wynosi zero (po odjęciu rezerwacji). Ten sam alert nie jest wysyłany ponownie. Wraca po uzupełnieniu zapasu i ponownym spadku albo gdy ryzyko wysokie zamieni się w brak towaru. Nieudana wysyłka jest ponawiana przy następnej synchronizacji. W zakładce Prognozy jest wiadomość próbna, lista otwartych alertów i formularz progów: liczba dni zapasu (to także próg wysokiego ryzyka w prognozach) oraz opcjonalnie liczba sztuk. Progi zapisują się w bazie (tabela `app_setting`) i mają pierwszeństwo przed wartościami z `.env`.
 
 ## Stack technologiczny
 
@@ -193,7 +193,7 @@ Wszystkie endpointy są pod `/api` i zwracają JSON. Błędy mają postać `{"me
 | Synchronizacja | `GET/PUT /sync`, `POST /sync/run`, `GET /sync/executions` |
 | Zamówienia | `GET /orders`, `POST /orders/import`, `POST/DELETE /orders/{id}/purchase` |
 | Prognozy | `GET /forecast`, `GET /forecast/{supplierOfferId}/backtest`, `POST /forecast/generate`, `POST /forecast/import` |
-| Powiadomienia | `GET /notifications`, `POST /notifications/check`, `POST /notifications/test` |
+| Powiadomienia | `GET /notifications`, `PUT /notifications/settings`, `POST /notifications/check`, `POST /notifications/test` |
 | Tylko `SUPPLIER_MOCK=true` | `GET/POST/DELETE /dev/mock-supplier/{id}` |
 
 ## Testy i budowanie

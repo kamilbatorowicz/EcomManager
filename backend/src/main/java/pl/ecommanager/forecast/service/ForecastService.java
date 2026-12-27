@@ -25,6 +25,7 @@ import pl.ecommanager.catalog.service.SupplierOfferNotFoundException;
 import pl.ecommanager.forecast.persistence.SalesDaily;
 import pl.ecommanager.forecast.persistence.SalesDailyRepository;
 import pl.ecommanager.orders.service.OrderService;
+import pl.ecommanager.settings.service.AppSettings;
 
 /**
  * Prognoza zapasu u dostawcy (dropshipping: kupujemy u źródła, więc to jego zapas się kończy). Dla każdej oferty
@@ -42,6 +43,9 @@ public class ForecastService {
 
     public record Settings(int windowDays, int riskDays, int minReliableDays) {
     }
+
+    /** Klucz ustawienia progu wysokiego ryzyka (dni), zmienianego z panelu. */
+    public static final String RISK_DAYS_KEY = "forecast.risk-days";
 
     /** Oferta własna zasilana przez to źródło; {@code unitsPerDay} to jej sprzedaż w sztukach źródła. */
     public record LinkedOffer(Long salesOfferId, String title, String externalId, boolean bundle, int quantityPerSale,
@@ -75,10 +79,11 @@ public class ForecastService {
     private final Clock clock;
     private final OrderService orders;
     private final Settings settings;
+    private final AppSettings appSettings;
 
     public ForecastService(SupplierOfferRepository suppliers, SalesOfferRepository salesOffers,
             SalesDailyRepository daily, SalesOfferParts parts, OfferObservationRepository observations, Clock clock,
-            OrderService orders, @Value("${forecast.window-days:14}") int windowDays, @Value("${forecast.risk-days:7}") int riskDays,
+            OrderService orders, AppSettings appSettings, @Value("${forecast.window-days:14}") int windowDays, @Value("${forecast.risk-days:7}") int riskDays,
             @Value("${forecast.min-reliable-days:7}") int minReliableDays) {
         this.suppliers = suppliers;
         this.salesOffers = salesOffers;
@@ -87,14 +92,21 @@ public class ForecastService {
         this.observations = observations;
         this.clock = clock;
         this.orders = orders;
+        this.appSettings = appSettings;
         if (windowDays < 1 || riskDays < 1 || minReliableDays < 1) {
             throw new IllegalArgumentException("Ustawienia prognozy muszą być dodatnie.");
         }
         this.settings = new Settings(windowDays, riskDays, minReliableDays);
     }
 
+    /** Ustawienia prognozy; próg ryzyka z panelu ma pierwszeństwo przed wartością z konfiguracji. */
     public Settings settings() {
-        return settings;
+        return new Settings(settings.windowDays(), riskDays(), settings.minReliableDays());
+    }
+
+    private int riskDays() {
+        int days = appSettings.getInt(RISK_DAYS_KEY).orElse(settings.riskDays());
+        return days < 1 ? settings.riskDays() : days;
     }
 
     public List<SourceForecast> forecastAll() {
@@ -243,10 +255,11 @@ public class ForecastService {
         if (days.isEmpty()) {
             return Risk.LOW;
         }
-        if (days.getAsDouble() <= settings.riskDays()) {
+        int riskDays = riskDays();
+        if (days.getAsDouble() <= riskDays) {
             return Risk.HIGH;
         }
-        return days.getAsDouble() <= settings.riskDays() * 2.0 ? Risk.MEDIUM : Risk.LOW;
+        return days.getAsDouble() <= riskDays * 2.0 ? Risk.MEDIUM : Risk.LOW;
     }
 
     private static double round(double value) {

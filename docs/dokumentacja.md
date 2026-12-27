@@ -131,7 +131,7 @@ Po każdym przebiegu synchronizacji `StockAlertService` ocenia powiązane oferty
 - poziom `OUT`, gdy dostępna liczba sztuk (stan minus rezerwacja) wynosi zero lub mniej,
 - poziom `LOW`, gdy ryzyko z prognozy to `HIGH`, albo (opcjonalnie) dostępność nie przekracza progu `NOTIFY_LOW_STOCK_UNITS`.
 
-Wysyłany jest jeden zbiorczy e-mail na przebieg. Alert nie powtarza się, dopóki stan nie zmieni poziomu: eskalacja `LOW` do `OUT` wysyła nową wiadomość, a po uzupełnieniu zapasu alert się zamyka i może otworzyć się ponownie. Nieudana wysyłka jest ponawiana przy następnym przebiegu i liczy się jako błąd synchronizacji. Źródła bez liczby sztuk i bez powiązanej oferty są pomijane. Adres odbiorcy jest maskowany w odpowiedziach API.
+Wysyłany jest jeden zbiorczy e-mail na przebieg. Alert nie powtarza się, dopóki stan nie zmieni poziomu: eskalacja `LOW` do `OUT` wysyła nową wiadomość, a po uzupełnieniu zapasu alert się zamyka i może otworzyć się ponownie. Nieudana wysyłka jest ponawiana przy następnym przebiegu i liczy się jako błąd synchronizacji. Źródła bez liczby sztuk i bez powiązanej oferty są pomijane. Adres odbiorcy jest maskowany w odpowiedziach API. Progi (liczba dni zapasu uznawana za wysokie ryzyko oraz opcjonalny próg sztuk) użytkownik zmienia w panelu; zapisują się w tabeli `app_setting` (migracja V15) i mają pierwszeństwo przed wartościami domyślnymi z `.env`, natomiast dane serwera poczty zostają w `.env`, żeby hasło nie trafiało do bazy.
 
 ## 5. Niezawodność
 
