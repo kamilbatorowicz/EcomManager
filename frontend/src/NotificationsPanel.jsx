@@ -19,10 +19,16 @@ export default function NotificationsPanel() {
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [units, setUnits] = useState('')
+  const [days, setDays] = useState('')
+  const [saved, setSaved] = useState(null)
 
   const load = useCallback(async () => {
     try {
-      setData(await call('/api/notifications'))
+      const result = await call('/api/notifications')
+      setData(result)
+      setUnits(String(result.lowStockUnits))
+      setDays(String(result.riskDays))
     } catch (e) {
       setError(e.message)
     }
@@ -45,6 +51,29 @@ export default function NotificationsPanel() {
     }
   }
 
+  const unitsValid = /^\d+$/.test(units) && Number(units) <= 100000
+  const daysValid = /^\d+$/.test(days) && Number(days) >= 1 && Number(days) <= 365
+  const unchanged = data && Number(units) === data.lowStockUnits && Number(days) === data.riskDays
+
+  async function saveThresholds(event) {
+    event.preventDefault()
+    setBusy('save')
+    setSaved(null)
+    try {
+      await call('/api/notifications/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lowStockUnits: Number(units), riskDays: Number(days) }),
+      })
+      setSaved({ ok: true, text: 'Zapisano. Progi obowiązują od najbliższej synchronizacji i dla prognoz.' })
+      await load()
+    } catch (e) {
+      setSaved({ ok: false, text: e.message })
+    } finally {
+      setBusy('')
+    }
+  }
+
   const enabled = data?.enabled
   return (
     <section className="panel" aria-labelledby="notify-title">
@@ -52,7 +81,7 @@ export default function NotificationsPanel() {
         <div>
           <h3 id="notify-title">Powiadomienia e-mail</h3>
           <p className="muted">
-            Po każdej synchronizacji dostajesz jeden mail, gdy prognoza pokazuje wysokie ryzyko braku (zapas u dostawcy na nie więcej niż tyle dni, ile ustawiono jako próg ryzyka w prognozach) albo towaru zabrakło. Rezerwacje są odjęte od stanu. Ten sam alert wysyłamy raz, kolejny po uzupełnieniu zapasu i ponownym spadku.
+            Po każdej synchronizacji dostajesz jeden mail, gdy prognoza pokazuje wysokie ryzyko braku (zapas u dostawcy na nie więcej niż ustawiona liczba dni) albo towaru zabrakło. Rezerwacje są odjęte od stanu. Ten sam alert wysyłamy raz, kolejny po uzupełnieniu zapasu i ponownym spadku.
           </p>
         </div>
         <div className="forecast-actions">
@@ -72,6 +101,31 @@ export default function NotificationsPanel() {
             ? <>Włączone, odbiorca: <span className="mono">{data.recipient}</span>.</>
             : <>Wyłączone. {data.disabledReason} Ustawienia wpisz w pliku <span className="mono">.env</span> i uruchom backend ponownie.</>}
         </p>
+      )}
+      {data && (
+        <form className="sync-interval" onSubmit={saveThresholds}>
+          <div className="notify-thresholds">
+            <div className="sync-interval-field">
+              <label htmlFor="notify-days">Alert, gdy zapasu starczy na (dni)</label>
+              <div className="sync-interval-controls">
+                <input id="notify-days" type="number" min="1" max="365" inputMode="numeric" required value={days}
+                  onChange={(e) => setDays(e.target.value)} />
+              </div>
+            </div>
+            <div className="sync-interval-field">
+              <label htmlFor="notify-units">Albo gdy zostanie nie więcej niż (szt.)</label>
+              <div className="sync-interval-controls">
+                <input id="notify-units" type="number" min="0" max="100000" inputMode="numeric" required value={units}
+                  onChange={(e) => setUnits(e.target.value)} />
+                <button type="submit" className="btn" disabled={!unitsValid || !daysValid || unchanged || busy === 'save'}>Zapisz</button>
+              </div>
+            </div>
+          </div>
+          <p className="muted sync-interval-hint">
+            Liczba dni to też próg wysokiego ryzyka w zakładce Prognozy (średnie ryzyko: do dwukrotności). W sztukach wpisz 0, aby wyłączyć ten próg.
+          </p>
+          {saved && <Notice className={saved.ok ? 'success' : 'error'} role="status">{saved.text}</Notice>}
+        </form>
       )}
       {notice && <Notice role="status">{notice}</Notice>}
       {error && <Notice className="error" role="alert">{error}</Notice>}

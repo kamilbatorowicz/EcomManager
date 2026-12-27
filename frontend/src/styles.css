@@ -430,3 +430,4 @@
 .order-components { margin: 0; padding: 0; list-style: none; }
 .order-components li { margin: 2px 0; }
 .order-components a { text-decoration: underline; text-underline-offset: 2px; }
+.notify-thresholds { display: flex; flex-wrap: wrap; gap: 8px 28px; }

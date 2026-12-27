@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -59,6 +60,7 @@ class StockAlertApiTest {
     @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM stock_alert");
+        jdbc.update("DELETE FROM app_setting");
         jdbc.update("DELETE FROM source_order");
         jdbc.update("DELETE FROM sales_daily");
         jdbc.update("DELETE FROM price_rule");
@@ -309,5 +311,60 @@ class StockAlertApiTest {
 
         mvc.perform(post("/api/notifications/test")).andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.message").value(containsString("timeout")));
+    }
+
+    private void saveSettings(int units, int days) throws Exception {
+        mvc.perform(put("/api/notifications/settings").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lowStockUnits\":" + units + ",\"riskDays\":" + days + "}")).andExpect(status().isOk());
+    }
+
+    @Test
+    void longerRiskWindowFromPanelNotifiesAboutSlowDepletion() throws Exception {
+        String s = supplier("8801021", 20);
+        linkedTo("N21", s);
+        history(s, 1, 22, 21, 20); // 1 szt. dziennie = 20 dni: poza domyślnym progiem 7 dni
+        check();
+        verify(sender, never()).send(anyString(), anyString());
+
+        saveSettings(0, 30);
+        check();
+
+        verify(sender, times(1)).send(contains("zapas u dostawcy się kończy"), anyString());
+    }
+
+    @Test
+    void unitFloorFromPanelNotifiesWhenFewUnitsLeft() throws Exception {
+        String s = supplier("8801022", 2);
+        linkedTo("N22", s);
+        calm(s, 2);
+        check();
+        verify(sender, never()).send(anyString(), anyString());
+
+        saveSettings(3, 7);
+        check();
+
+        verify(sender, times(1)).send(contains("zapas u dostawcy się kończy"), anyString());
+    }
+
+    @Test
+    void savedSettingsAreVisibleInOverviewAndRiskDaysChangeForecast() throws Exception {
+        mvc.perform(get("/api/notifications")).andExpect(jsonPath("$.lowStockUnits").value(0))
+                .andExpect(jsonPath("$.riskDays").value(7));
+
+        saveSettings(4, 21);
+
+        mvc.perform(get("/api/notifications")).andExpect(jsonPath("$.lowStockUnits").value(4))
+                .andExpect(jsonPath("$.riskDays").value(21));
+        mvc.perform(get("/api/forecast")).andExpect(jsonPath("$.settings.riskDays").value(21));
+    }
+
+    @Test
+    void invalidSettingsAreRejectedAndNothingIsSaved() throws Exception {
+        for (String body : new String[] {"{\"lowStockUnits\":-1,\"riskDays\":7}", "{\"lowStockUnits\":0,\"riskDays\":0}",
+                "{\"lowStockUnits\":0,\"riskDays\":366}", "{\"lowStockUnits\":0}", "{}"}) {
+            mvc.perform(put("/api/notifications/settings").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").exists());
+        }
+        mvc.perform(get("/api/notifications")).andExpect(jsonPath("$.riskDays").value(7));
     }
 }

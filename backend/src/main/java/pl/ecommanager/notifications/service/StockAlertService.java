@@ -16,6 +16,7 @@ import pl.ecommanager.forecast.service.ForecastService.SourceForecast;
 import pl.ecommanager.notifications.persistence.StockAlert;
 import pl.ecommanager.notifications.persistence.StockAlert.Level;
 import pl.ecommanager.notifications.persistence.StockAlertRepository;
+import pl.ecommanager.settings.service.AppSettings;
 
 /**
  * Powiadomienia o niskim stanie u dostawcy. Po każdej synchronizacji sprawdza prognozę zapasu źródeł, z których
@@ -30,6 +31,11 @@ public class StockAlertService {
     public record Settings(int lowStockUnits) {
     }
 
+    /** Klucz ustawienia progu sztuk, zmienianego z panelu. */
+    public static final String LOW_STOCK_KEY = "notifications.low-stock-units";
+    public static final int MAX_LOW_STOCK_UNITS = 100_000;
+    public static final int MAX_RISK_DAYS = 365;
+
     private static final int MAX_ERROR = 500;
     private static final Duration RECENT = Duration.ofDays(7);
 
@@ -38,9 +44,10 @@ public class StockAlertService {
     private final NotificationSender sender;
     private final Clock clock;
     private final Settings settings;
+    private final AppSettings appSettings;
 
     public StockAlertService(ForecastService forecasts, StockAlertRepository alerts, NotificationSender sender,
-            Clock clock, @Value("${notifications.low-stock-units:3}") int lowStockUnits) {
+            Clock clock, AppSettings appSettings, @Value("${notifications.low-stock-units:3}") int lowStockUnits) {
         if (lowStockUnits < 0) {
             throw new IllegalArgumentException("Próg niskiego stanu nie może być ujemny.");
         }
@@ -48,11 +55,30 @@ public class StockAlertService {
         this.alerts = alerts;
         this.sender = sender;
         this.clock = clock;
+        this.appSettings = appSettings;
         this.settings = new Settings(lowStockUnits);
     }
 
+    /** Próg sztuk: wartość z panelu albo domyślna z konfiguracji. */
     public Settings settings() {
-        return settings;
+        int units = appSettings.getInt(LOW_STOCK_KEY).orElse(settings.lowStockUnits());
+        return new Settings(units < 0 ? settings.lowStockUnits() : units);
+    }
+
+    /** Zapisuje progi powiadomień z panelu: liczbę sztuk (0 = wyłączony) i liczbę dni zapasu uznawaną za wysokie ryzyko. */
+    public void updateSettings(int lowStockUnits, int riskDays) {
+        if (lowStockUnits < 0 || lowStockUnits > MAX_LOW_STOCK_UNITS) {
+            throw new IllegalArgumentException("Próg sztuk musi mieścić się w zakresie 0-" + MAX_LOW_STOCK_UNITS + ".");
+        }
+        if (riskDays < 1 || riskDays > MAX_RISK_DAYS) {
+            throw new IllegalArgumentException("Liczba dni zapasu musi mieścić się w zakresie 1-" + MAX_RISK_DAYS + ".");
+        }
+        appSettings.putInt(LOW_STOCK_KEY, lowStockUnits);
+        appSettings.putInt(ForecastService.RISK_DAYS_KEY, riskDays);
+    }
+
+    public int riskDays() {
+        return forecasts.settings().riskDays();
     }
 
     public NotificationSender sender() {
@@ -73,7 +99,8 @@ public class StockAlertService {
             return Level.OUT;
         }
         // Wysokie ryzyko braku z prognozy (zapas na nie więcej niż forecast.risk-days); opcjonalnie też stały próg w sztukach.
-        boolean floor = settings.lowStockUnits() > 0 && available <= settings.lowStockUnits();
+        int lowStockUnits = settings().lowStockUnits();
+        boolean floor = lowStockUnits > 0 && available <= lowStockUnits;
         if (f.risk() == ForecastService.Risk.HIGH || floor) {
             return Level.LOW;
         }
