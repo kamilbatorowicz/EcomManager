@@ -122,10 +122,6 @@ public class OrderService {
         });
     }
 
-    private boolean reserves(SourceOrder order, Instant cutoff) {
-        return order.getPurchasedAt() == null && !order.getOrderedAt().isBefore(cutoff);
-    }
-
     /** Sztuki towaru dostawcy zarezerwowane przez niezamówione jeszcze sprzedaże (zestaw razy ilość składnika). */
     public Map<Long, Integer> reservedBySupplier() {
         Instant cutoff = clock.instant().minus(window);

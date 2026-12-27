@@ -99,10 +99,6 @@ class ErrorScenariosTest {
         return id;
     }
 
-    private void run() throws Exception {
-        mvc.perform(post("/api/sync/run")).andExpect(status().isOk());
-    }
-
     @Test
     void failedPriceUpdateIsRetriedOnNextRunEvenWhenSupplierDidNotChange() throws Exception {
         String id = linked("4440001", "E1");
