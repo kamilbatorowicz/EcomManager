@@ -35,7 +35,7 @@ export default function ShopifyIntegration({ platform }) {
           <PlatformLogo platform={platform} />
           <div>
             <h3 className="platform-card-title">Sklep</h3>
-            <p className="muted">Aplikacja zmienia w sklepie ceny i stany. Zamówienia z Shopify nie są jeszcze pobierane.</p>
+            <p className="muted">Aplikacja zmienia w sklepie ceny i stany oraz pobiera z niego zamówienia.</p>
           </div>
         </div>
         <div className="shop-status">

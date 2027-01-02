@@ -52,7 +52,7 @@ class SyncServiceResilienceTest {
         when(executions.save(any(SyncExecution.class))).thenAnswer(call -> call.getArgument(0));
         when(bundles.bundleIds()).thenReturn(List.of());
         when(alerts.evaluate()).thenReturn(new StockAlertService.Result(false, null, 0, 0, null));
-        when(orders.importOrders()).thenReturn(new OrderService.ImportResult(0, 0, 0, 0));
+        when(orders.importOrders()).thenReturn(new OrderService.ImportResult(0, 0, 0, 0, java.util.List.of()));
     }
 
     @AfterEach

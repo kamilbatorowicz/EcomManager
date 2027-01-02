@@ -11,17 +11,26 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import pl.ecommanager.integrations.channel.ChannelOffer;
+import pl.ecommanager.integrations.channel.ChannelOrderLine;
+import pl.ecommanager.integrations.channel.SaleLine;
 import pl.ecommanager.integrations.channel.SalesChannelException;
 
 class ShopifySalesChannelTest {
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2027-01-02T12:00:00Z"),
+            ZoneId.of("Europe/Warsaw"));
+
     private final ShopifyClient client = mock(ShopifyClient.class);
 
     private ShopifySalesChannel channel(String location) {
         return new ShopifySalesChannel(client, new ShopifyProperties("shop", "id", "secret", "", location),
-                new ObjectMapper(), 0);
+                new ObjectMapper(), CLOCK, 0);
     }
 
     private static ShopifyClient.Probe ok(String json) {
@@ -95,10 +104,57 @@ class ShopifySalesChannelTest {
 
     @Test
     void doesNotCallShopifyWhenNotConfigured() {
-        var channel = new ShopifySalesChannel(client, new ShopifyProperties("", "", "", "", ""), new ObjectMapper(), 0);
+        var channel = new ShopifySalesChannel(client, new ShopifyProperties("", "", "", "", ""), new ObjectMapper(),
+                CLOCK, 0);
 
         assertThat(channel.status().configured()).isFalse();
         assertThatThrownBy(channel::listOffers).isInstanceOf(SalesChannelException.class);
         verifyNoInteractions(client);
+    }
+
+    private static final String ORDERS = """
+            {"data":{"orders":{"pageInfo":{"hasNextPage":false},"nodes":[
+              {"createdAt":"2027-01-01T23:30:00Z","cancelledAt":null,"lineItems":{"pageInfo":{"hasNextPage":false},
+               "nodes":[{"id":"gid://shopify/LineItem/7","currentQuantity":2,
+                         "variant":{"id":"gid://shopify/ProductVariant/55"}},
+                        {"id":"gid://shopify/LineItem/8","currentQuantity":0,
+                         "variant":{"id":"gid://shopify/ProductVariant/55"}},
+                        {"id":"gid://shopify/LineItem/9","currentQuantity":1,"variant":null}]}},
+              {"createdAt":"2027-01-01T10:00:00Z","cancelledAt":"2027-01-01T11:00:00Z",
+               "lineItems":{"pageInfo":{"hasNextPage":false},"nodes":[
+                 {"id":"gid://shopify/LineItem/10","currentQuantity":1,
+                  "variant":{"id":"gid://shopify/ProductVariant/55"}}]}}
+            ]}}}""";
+
+    @Test
+    void readsOrderLinesWithoutCancelledAndRemoved() {
+        when(client.graphql(anyString())).thenReturn(ok(ORDERS));
+
+        assertThat(channel("").listOrders(Instant.parse("2027-01-01T00:00:00Z"))).containsExactly(
+                new ChannelOrderLine("shopify:7", "55", Instant.parse("2027-01-01T23:30:00Z"), 2));
+    }
+
+    @Test
+    void countsSaleOnPolishDay() {
+        when(client.graphql(anyString())).thenReturn(ok(ORDERS));
+
+        assertThat(channel("").listSales(LocalDate.of(2027, 1, 1)))
+                .containsExactly(new SaleLine("55", LocalDate.of(2027, 1, 2), 2));
+    }
+
+    @Test
+    void refusesSalesOlderThanShopifyShows() {
+        assertThatThrownBy(() -> channel("").listSales(LocalDate.of(2026, 10, 1)))
+                .isInstanceOf(SalesChannelException.class).hasMessageContaining("60 dni");
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void explainsMissingCustomerDataAccess() {
+        when(client.graphql(anyString())).thenReturn(ok(
+                "{\"errors\":[{\"message\":\"This app is not approved to access the Order object.\"}]}"));
+
+        assertThatThrownBy(() -> channel("").listOrders(Instant.parse("2027-01-01T00:00:00Z")))
+                .isInstanceOf(SalesChannelException.class).hasMessageContaining("chronionych danych");
     }
 }

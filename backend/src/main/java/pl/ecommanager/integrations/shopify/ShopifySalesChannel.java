@@ -5,8 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -18,16 +21,19 @@ import pl.ecommanager.integrations.channel.ChannelOrderLine;
 import pl.ecommanager.integrations.channel.SaleLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannelException;
-import pl.ecommanager.integrations.channel.WithoutOrders;
+import pl.ecommanager.integrations.channel.OptionalChannel;
 
 /**
  * Sklep Shopify jako kanał sprzedaży. Ofertą jest wariant produktu (numer wariantu to jej identyfikator).
  * Publikacja dotyczy w Shopify całego produktu, więc kończyć i wznawiać można tylko produkty z jednym wariantem.
  */
 @Component
-public class ShopifySalesChannel implements SalesChannel, WithoutOrders {
+public class ShopifySalesChannel implements SalesChannel, OptionalChannel {
     private static final int MAX_OFFERS = 1000;
     private static final int MAX_ATTEMPTS = 3;
+    private static final int MAX_ORDERS = 1000;
+    /** Bez dodatkowej zgody (read_all_orders) Shopify pokazuje tylko zamówienia z tylu ostatnich dni. */
+    private static final int HISTORY_DAYS = 60;
 
     private static final String LIST = """
             query($after: String) {
@@ -61,20 +67,40 @@ public class ShopifySalesChannel implements SalesChannel, WithoutOrders {
               productUpdate(product: $product) { userErrors { field message } }
             }""";
 
+    // Małe strony, bo Shopify ogranicza koszt jednego zapytania.
+    private static final String ORDERS = """
+            query($after: String, $query: String!) {
+              orders(first: 10, after: $after, query: $query, sortKey: CREATED_AT) {
+                pageInfo { hasNextPage endCursor }
+                nodes {
+                  createdAt
+                  cancelledAt
+                  lineItems(first: 40) { pageInfo { hasNextPage } nodes { id currentQuantity variant { id } } }
+                }
+              }
+            }""";
+
     public record Status(boolean configured, boolean connected, String shopName, String message) {
     }
 
     private final ShopifyClient client;
     private final ShopifyProperties properties;
     private final ObjectMapper mapper;
+    private final Clock clock;
     private final long retryDelayMs;
 
-    public ShopifySalesChannel(ShopifyClient client, ShopifyProperties properties, ObjectMapper mapper,
+    public ShopifySalesChannel(ShopifyClient client, ShopifyProperties properties, ObjectMapper mapper, Clock clock,
             @Value("${shopify.retry-delay-ms:500}") long retryDelayMs) {
         this.client = client;
         this.properties = properties;
         this.mapper = mapper;
+        this.clock = clock;
         this.retryDelayMs = retryDelayMs;
+    }
+
+    @Override
+    public boolean configured() {
+        return properties.configured();
     }
 
     @Override
@@ -157,15 +183,63 @@ public class ShopifySalesChannel implements SalesChannel, WithoutOrders {
         setProductStatus(externalId, "ACTIVE");
     }
 
-    /** Zamówienia z Shopify nie są jeszcze obsługiwane, patrz {@link WithoutOrders}. */
+    /**
+     * Pozycje zamówień od podanego momentu. Anulowane zamówienia są pomijane, a ilość nie obejmuje sztuk usuniętych
+     * i zwróconych. Zamówienia testowe też się liczą.
+     */
     @Override
     public List<ChannelOrderLine> listOrders(Instant since) {
-        return List.of();
+        List<ChannelOrderLine> result = new ArrayList<>();
+        String after = null;
+        int orders = 0;
+        do {
+            ObjectNode variables = mapper.createObjectNode();
+            variables.put("after", after);
+            variables.put("query", "created_at:>='" + since.truncatedTo(ChronoUnit.SECONDS) + "'");
+            JsonNode page = call(ORDERS, variables).path("orders");
+            for (JsonNode order : page.path("nodes")) {
+                orders++;
+                if (!order.hasNonNull("cancelledAt")) {
+                    addLines(order, result);
+                }
+            }
+            after = page.path("pageInfo").path("hasNextPage").asBoolean()
+                    ? page.path("pageInfo").path("endCursor").asText() : null;
+        } while (after != null && orders < MAX_ORDERS);
+        if (after != null) {
+            // Niepełna lista zwolniłaby rezerwacje zamówień, których nie doczytaliśmy.
+            throw new SalesChannelException("Za dużo zamówień w Shopify na jeden import.", 422);
+        }
+        return result;
+    }
+
+    private void addLines(JsonNode order, List<ChannelOrderLine> result) {
+        JsonNode items = order.path("lineItems");
+        if (items.path("pageInfo").path("hasNextPage").asBoolean()) {
+            throw new SalesChannelException("Zamówienie w Shopify ma więcej niż 40 pozycji.", 422);
+        }
+        Instant orderedAt = Instant.parse(order.path("createdAt").asText());
+        for (JsonNode item : items.path("nodes")) {
+            int quantity = item.path("currentQuantity").asInt(0);
+            // Bez wariantu jest pozycja dodana ręcznie albo usunięty produkt.
+            if (quantity < 1 || !item.path("variant").hasNonNull("id")) {
+                continue;
+            }
+            result.add(new ChannelOrderLine("shopify:" + number(item.path("id").asText()),
+                    number(item.path("variant").path("id").asText()), orderedAt, quantity));
+        }
     }
 
     @Override
     public List<SaleLine> listSales(LocalDate from) {
-        return List.of();
+        ZoneId zone = clock.getZone();
+        if (from.isBefore(LocalDate.now(clock).minusDays(HISTORY_DAYS - 1L))) {
+            throw new SalesChannelException(
+                    "Shopify udostępnia zamówienia tylko z ostatnich " + HISTORY_DAYS + " dni.", 422);
+        }
+        return listOrders(from.atStartOfDay(zone).toInstant()).stream()
+                .map(l -> new SaleLine(l.externalId(), l.orderedAt().atZone(zone).toLocalDate(), l.quantity()))
+                .toList();
     }
 
     @Override
@@ -226,11 +300,15 @@ public class ShopifySalesChannel implements SalesChannel, WithoutOrders {
         if (!product.path("hasOnlyDefaultVariant").asBoolean()) {
             title += " – " + node.path("title").asText();
         }
-        String gid = node.path("id").asText();
-        return new ChannelOffer(gid.substring(gid.lastIndexOf('/') + 1), title,
+        return new ChannelOffer(number(node.path("id").asText()), title,
                 node.hasNonNull("price") ? new BigDecimal(node.get("price").asText()) : null, currency,
                 node.hasNonNull("inventoryQuantity") ? node.get("inventoryQuantity").asInt() : null,
                 "ACTIVE".equals(product.path("status").asText()) ? "ACTIVE" : "INACTIVE");
+    }
+
+    /** Numer z globalnego identyfikatora, np. gid://shopify/ProductVariant/55 to 55. */
+    private static String number(String gid) {
+        return gid.substring(gid.lastIndexOf('/') + 1);
     }
 
     private void mutate(String query, ObjectNode variables, String field, String failure) {
@@ -262,6 +340,10 @@ public class ShopifySalesChannel implements SalesChannel, WithoutOrders {
                         return response.path("data");
                     }
                     String code = error.path("extensions").path("code").asText();
+                    if (error.path("message").asText().contains("not approved to access")) {
+                        throw new SalesChannelException("Shopify nie pozwala czytać zamówień. W Dev Dashboard włącz"
+                                + " aplikacji dostęp do chronionych danych klientów (Settings, Access requests).", 403);
+                    }
                     if (!"THROTTLED".equals(code)) {
                         throw new SalesChannelException("Shopify: " + error.path("message").asText() + ".",
                                 "ACCESS_DENIED".equals(code) ? 403 : 422);

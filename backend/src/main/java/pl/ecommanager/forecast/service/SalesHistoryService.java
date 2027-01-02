@@ -2,6 +2,7 @@ package pl.ecommanager.forecast.service;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -19,7 +20,8 @@ import pl.ecommanager.forecast.persistence.SalesDailyRepository;
 import pl.ecommanager.integrations.channel.SaleLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannels;
-import pl.ecommanager.integrations.channel.WithoutOrders;
+import pl.ecommanager.integrations.channel.OptionalChannel;
+import pl.ecommanager.integrations.channel.SalesChannelException;
 
 /** Historia sprzedaży: dane testowe z generatora oraz import zamówień z kanału sprzedaży. */
 @Service
@@ -27,7 +29,7 @@ public class SalesHistoryService {
     public record GenerateResult(int offers, int rows, int skipped) {
     }
 
-    public record ImportResult(int lines, int offers, int rows, int unknownOffers) {
+    public record ImportResult(int lines, int offers, int rows, int unknownOffers, List<String> problems) {
     }
 
     private static final int MAX_IMPORT_DAYS = 90;
@@ -102,12 +104,22 @@ public class SalesHistoryService {
         LocalDate last = yesterday();
         LocalDate from = last.minusDays(days - 1L);
         int fetched = 0;
+        List<String> problems = new ArrayList<>();
+        RuntimeException failure = null;
         Map<Platform, Map<String, Map<LocalDate, Integer>>> sales = new EnumMap<>(Platform.class);
         for (SalesChannel channel : channels.all()) {
-            if (channel instanceof WithoutOrders) {
+            if (channel instanceof OptionalChannel optional && !optional.configured()) {
                 continue;
             }
-            List<SaleLine> lines = channel.listSales(from);
+            List<SaleLine> lines;
+            try {
+                lines = channel.listSales(from);
+            } catch (SalesChannelException | IllegalStateException e) {
+                // Bez odczytu nie zapisujemy dla tego kanału zer.
+                failure = failure == null ? e : failure;
+                problems.add(channel.platform() + ": " + e.getMessage());
+                continue;
+            }
             fetched += lines.size();
             Map<String, Map<LocalDate, Integer>> byOffer = sales.computeIfAbsent(channel.platform(),
                     k -> new HashMap<>());
@@ -118,6 +130,9 @@ public class SalesHistoryService {
                 byOffer.computeIfAbsent(line.externalId(), k -> new HashMap<>()).merge(line.day(), line.quantity(),
                         Integer::sum);
             }
+        }
+        if (sales.isEmpty() && failure != null) {
+            throw failure;
         }
         int total = fetched;
         return tx.execute(status -> {
@@ -139,7 +154,7 @@ public class SalesHistoryService {
                 long known = own.stream().map(SalesOffer::getExternalId).filter(byOffer::containsKey).count();
                 unknown += byOffer.size() - (int) known;
             }
-            return new ImportResult(total, offers, rows, unknown);
+            return new ImportResult(total, offers, rows, unknown, problems);
         });
     }
 

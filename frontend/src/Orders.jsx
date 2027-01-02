@@ -46,7 +46,7 @@ export default function Orders() {
     setBusy(name)
     try {
       const result = await action()
-      const problems = result.problems?.length ? ` Nie wszystkie stany udało się wysłać: ${result.problems.join('; ')}.` : ''
+      const problems = result.problems?.length ? ` Nie wszystko się udało: ${result.problems.join('; ')}.` : ''
       setNotice(`${message(result)}${problems}`)
     } catch (e) {
       setError(e.message)
@@ -57,7 +57,7 @@ export default function Orders() {
   }
 
   const importOrders = () => run('import', () => call('/api/orders/import', { method: 'POST' }),
-    (r) => `Pobrano zamówienia z Allegro: nowych ${r.added}${r.removed ? `, anulowanych ${r.removed}` : ''}. Wysłano stan ofert: ${r.stocksSent}.`)
+    (r) => `Pobrano zamówienia: nowych ${r.added}${r.removed ? `, anulowanych ${r.removed}` : ''}. Wysłano stan ofert: ${r.stocksSent}.`)
 
   const setPurchased = (order, purchased) => run(`order-${order.id}`,
     () => call(`/api/orders/${order.id}/purchase`, { method: purchased ? 'POST' : 'DELETE' }),
@@ -77,7 +77,7 @@ export default function Orders() {
         </div>
         <div className="forecast-actions">
           <button type="button" className="btn" onClick={importOrders} disabled={!!busy}>
-            {busy === 'import' ? 'Pobieranie…' : 'Pobierz zamówienia z Allegro'}
+            {busy === 'import' ? 'Pobieranie…' : 'Pobierz zamówienia'}
           </button>
           <button type="button" className="btn" onClick={load} disabled={loading || !!busy}>{loading ? 'Odświeżanie…' : 'Odśwież'}</button>
         </div>
@@ -94,7 +94,7 @@ export default function Orders() {
       )}
 
       {data && (rows.length === 0 ? (
-        <p className="muted">Brak zamówień z ostatnich 14 dni. Kliknij „Pobierz zamówienia z Allegro”, żeby je wczytać.</p>
+        <p className="muted">Brak zamówień z ostatnich 14 dni. Kliknij „Pobierz zamówienia”, żeby je wczytać.</p>
       ) : (
         <div className="table-wrap">
           <table>
