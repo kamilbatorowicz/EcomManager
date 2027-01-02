@@ -22,7 +22,8 @@ import pl.ecommanager.catalog.service.SalesOfferParts;
 import pl.ecommanager.integrations.channel.ChannelOrderLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannels;
-import pl.ecommanager.integrations.channel.WithoutOrders;
+import pl.ecommanager.integrations.channel.OptionalChannel;
+import pl.ecommanager.integrations.channel.SalesChannelException;
 import pl.ecommanager.orders.persistence.SourceOrder;
 import pl.ecommanager.orders.persistence.SourceOrderRepository;
 
@@ -34,7 +35,7 @@ import pl.ecommanager.orders.persistence.SourceOrderRepository;
 public class OrderService {
     public enum State { PENDING, PURCHASED, EXPIRED }
 
-    public record ImportResult(int fetched, int added, int removed, int unknownOffers) {
+    public record ImportResult(int fetched, int added, int removed, int unknownOffers, List<String> problems) {
     }
 
     public record ComponentView(Long supplierOfferId, String title, String externalId, String url, int units) {
@@ -87,10 +88,22 @@ public class OrderService {
     public ImportResult importOrders() {
         Instant since = lookbackStart();
         Map<Platform, List<ChannelOrderLine>> fetched = new EnumMap<>(Platform.class);
+        List<String> problems = new ArrayList<>();
+        RuntimeException failure = null;
         for (SalesChannel channel : channels.all()) {
-            if (!(channel instanceof WithoutOrders)) {
-                fetched.put(channel.platform(), channel.listOrders(since));
+            if (channel instanceof OptionalChannel optional && !optional.configured()) {
+                continue;
             }
+            try {
+                fetched.put(channel.platform(), channel.listOrders(since));
+            } catch (SalesChannelException | IllegalStateException e) {
+                // Błąd jednego sklepu nie blokuje pozostałych.
+                failure = failure == null ? e : failure;
+                problems.add(channel.platform() + ": " + e.getMessage());
+            }
+        }
+        if (fetched.isEmpty() && failure != null) {
+            throw failure;
         }
         return tx.execute(status -> {
             List<SalesOffer> all = salesOffers.findAll();
@@ -125,14 +138,18 @@ public class OrderService {
                     added++;
                 }
             }
+            // Pozycji z kanału, którego nie udało się odczytać, nie ruszamy.
+            Set<Long> notRead = all.stream().filter(o -> !fetched.containsKey(o.getChannel())).map(SalesOffer::getId)
+                    .collect(Collectors.toSet());
             int removed = 0;
             for (SourceOrder old : existing.values()) {
-                if (!seen.contains(old.getExternalLineId()) && old.getPurchasedAt() == null) {
+                if (!seen.contains(old.getExternalLineId()) && old.getPurchasedAt() == null
+                        && !notRead.contains(old.getSalesOfferId())) {
                     orders.delete(old);
                     removed++;
                 }
             }
-            return new ImportResult(total, added, removed, unknown);
+            return new ImportResult(total, added, removed, unknown, problems);
         });
     }
 

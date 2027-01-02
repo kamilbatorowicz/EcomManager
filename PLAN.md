@@ -153,7 +153,7 @@ Założenia: oferty własne zakładasz ręcznie na koncie Allegro Sandbox. Syste
 
 ## Później: kolejne integracje
 
-Shopify jako cel sprzedaży: rejestr kanałów (zrobione), adapter z cenami, stanami i publikacją (zrobione, do sprawdzenia na sklepie testowym), import zamówień (do zrobienia). Potem eBay jako kolejny adapter `SalesChannel`.
+Shopify jako cel sprzedaży: rejestr kanałów (zrobione), adapter z cenami, stanami i publikacją (zrobione, do sprawdzenia na sklepie testowym), import zamówień (zrobione, do sprawdzenia na sklepie testowym). Potem eBay jako kolejny adapter `SalesChannel`.
 
 Plan platform (do potwierdzenia z promotorem): źródła = eBay, Allegro (drugie konto), opcjonalnie Shopify; cele = Allegro Sandbox, Shopify dev store, opcjonalnie eBay Sandbox. Amazon i AliExpress to opcjonalny etap B przez zewnętrznego dostawcę danych (wymienny `SupplierSource` + fixtures).
 

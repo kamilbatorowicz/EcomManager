@@ -114,6 +114,10 @@ public class SyncService {
         try {
             var imported = orders.importOrders();
             ordersImported = imported.added();
+            for (String problem : imported.problems()) {
+                errors++;
+                problems.add("zamówienia: " + problem);
+            }
             // Rezerwacja zmienia stan także u dostawców, którzy sami się nie zmienili (nowe zamówienie, wygaśnięcie).
             toPush.addAll(orders.recentSupplierIds());
         } catch (RuntimeException e) {

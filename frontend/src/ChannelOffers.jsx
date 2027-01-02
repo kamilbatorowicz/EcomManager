@@ -112,8 +112,33 @@ export default function ChannelOffers({ onChange }) {
 
   useEffect(() => { load() }, [])
 
+  // Nowe powiązanie od razu dostaje stan ze źródła, żeby sklep nie sprzedał więcej, niż ma dostawca. Ceny nie
+  // wysyłamy: ta wymaga potwierdzenia w ustawieniach cen.
+  const linkAndPushStock = async (create, message) => {
+    setError('')
+    setNotice('')
+    let created
+    try {
+      created = await create()
+    } catch (e) {
+      setError(e.message)
+      return
+    }
+    let sent = null
+    let failure = ''
+    try {
+      sent = await call(`/api/sales-offers/${created.id}/push-quantity`, { method: 'POST' })
+    } catch (e) {
+      failure = `${message} Nie udało się jednak wysłać stanu do sklepu: ${e.message}`
+    }
+    await load()
+    onChange?.()
+    if (sent) setNotice(`${message} Stan w sklepie: ${sent.quantity} szt.`)
+    else setError(failure)
+  }
+
   const link = (offer) =>
-    act(() => call('/api/sales-offers', {
+    linkAndPushStock(() => call('/api/sales-offers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ supplierOfferId: Number(choice[keyOf(offer)]), externalId: offer.externalId, channel: offer.channel }),
@@ -144,7 +169,7 @@ export default function ChannelOffers({ onChange }) {
     && new Set(composer.rows.map((row) => row.supplierOfferId)).size === composer.rows.length
     && discountValid(composer.discount)
   const createBundle = async () => {
-    await act(() => call('/api/sales-offers/bundle', {
+    await linkAndPushStock(() => call('/api/sales-offers/bundle', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -50,7 +50,8 @@ class OrderController {
         OrderService.ImportResult result = orders.importOrders();
         OrderStockSync.Result sent = stock.pushForSuppliers(orders.recentSupplierIds(), List.of());
         return new ImportResponse(result.fetched(), result.added(), result.removed(), result.unknownOffers(),
-                sent.sent(), sent.problems());
+                sent.sent(), java.util.stream.Stream.concat(result.problems().stream(), sent.problems().stream())
+                        .toList());
     }
 
     @PostMapping("/{id}/purchase")

@@ -110,7 +110,7 @@ export default function Forecast() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ days: 30 }),
-  }), (r) => `Pobrano ${r.lines} pozycji sprzedaży z Allegro dla ${r.offers} ofert (30 dni). Wygenerowane wcześniej dni zastąpiły prawdziwe dane.`)
+  }), (r) => `Pobrano ${r.lines} pozycji sprzedaży dla ${r.offers} ofert (30 dni). Wygenerowane wcześniej dni zastąpiły prawdziwe dane.${r.problems?.length ? ` Nie udało się pobrać: ${r.problems.join('; ')}.` : ''}`)
 
   const generatorValid = Number(generator.days) >= 1 && Number(generator.days) <= 365
     && generator.base !== '' && Number(generator.base) >= 0 && generator.trend !== '' && Number(generator.trend) >= -90 && Number(generator.trend) <= 500
@@ -158,7 +158,7 @@ export default function Forecast() {
         </div>
         <div className="forecast-actions">
           <button type="button" className="btn" onClick={importSales} disabled={!!busy}>
-            {busy === 'import' ? 'Pobieranie…' : 'Pobierz sprzedaż z Allegro'}
+            {busy === 'import' ? 'Pobieranie…' : 'Pobierz sprzedaż'}
           </button>
           {data?.generatorEnabled && (
             <button type="button" className="btn" aria-expanded={showGenerator} onClick={() => setShowGenerator((v) => !v)}>Dane testowe</button>
