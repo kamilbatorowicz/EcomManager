@@ -57,7 +57,7 @@ function FxRates({ onRefreshed }) {
   }
 
   return (
-    <article className="tile">
+    <article className="panel">
       <header className="tile-head">
         <div>
           <h3>Kursy NBP</h3>
@@ -162,7 +162,7 @@ function DefaultsForm({ defaults, onSaved }) {
   }
 
   return (
-    <article className="rule-card">
+    <article className="panel">
       <header className="rule-head">
         <h3>Ustawienia domyślne</h3>
         <p className="muted">Dotyczą wszystkich produktów, które nie mają własnych ustawień.</p>
@@ -317,6 +317,7 @@ function EditDialog({ row, defaults, onClose, onChanged }) {
 
 const SECTIONS = [
   { key: 'produkty', label: 'Produkty' },
+  { key: 'domyslne', label: 'Ustawienia domyślne' },
   { key: 'kursy', label: 'Kursy NBP' },
   { key: 'synchronizacja', label: 'Synchronizacja' },
 ]
@@ -383,11 +384,9 @@ export default function PriceRules({ version = 0 }) {
   const visible = filtered.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE)
 
   return (
-    <section className="panel" aria-labelledby="rules-title">
+    <section aria-labelledby="rules-title">
       <h2 id="rules-title" className="sr-only">Ustawienia cen</h2>
       {error && <Notice className="error" role="alert">{error}</Notice>}
-      {defaults && <DefaultsForm defaults={defaults} onSaved={load} />}
-
       <div className="seg-tabs" role="tablist" aria-label="Sekcje ustawień cen">
         {SECTIONS.map((x) => (
           <button key={x.key} type="button" role="tab" id={`price-tab-${x.key}`} aria-selected={section === x.key}
@@ -397,10 +396,11 @@ export default function PriceRules({ version = 0 }) {
         ))}
       </div>
       <div id="price-section-panel" role="tabpanel" aria-labelledby={`price-tab-${section}`}>
+      {section === 'domyslne' && defaults && <DefaultsForm defaults={defaults} onSaved={load} />}
       {section === 'kursy' && <FxRates onRefreshed={load} />}
       {section === 'synchronizacja' && <SyncPanel onRan={load} />}
 
-      {section === 'produkty' && <article className="tile">
+      {section === 'produkty' && <article className="panel">
       <header className="tile-head">
         <div>
           <h3>Ceny produktów</h3>
@@ -418,7 +418,7 @@ export default function PriceRules({ version = 0 }) {
           </div>
           {pushNotice && <Notice className={pushNotice.ok ? 'success' : 'error'} role="status">{pushNotice.text}</Notice>}
           <div className="table-wrap">
-            <table>
+            <table className="stack">
               <thead>
                 <tr><th>Produkt</th><th className="num">Zakup</th><th className="num">Cena wyliczona</th><th className="num">Teraz u Ciebie</th><th className="num">Zysk</th><th>Ustawienia</th><th><span className="sr-only">Akcje</span></th></tr>
               </thead>
@@ -430,17 +430,17 @@ export default function PriceRules({ version = 0 }) {
                       <div className="muted cell-sub">{r.supplierTitle}</div>
                       <PlatformTag platform={platformOf(r.channel)} />
                     </td>
-                    <td className="num">
-                      {money(r.purchasePrice, r.currency)}
+                    <td className="num" data-label="Zakup">
+                      <span>{money(r.purchasePrice, r.currency)}</span>
                       {r.fx && <div className="muted cell-sub">{money(r.fx.originalPrice, r.fx.currency)} × {fxRate(r.fx.rate)}</div>}
                     </td>
-                    <td className="num">
+                    <td className="num" data-label="Cena wyliczona">
                       {r.calculation ? <strong>{money(r.calculation.price, r.currency)}</strong>
                         : <span className="muted" title={r.calculationError}>—</span>}
                     </td>
-                    <td className="num">{money(r.currentPrice, r.currency)}</td>
-                    <td className="num">{r.calculation ? `${money(r.calculation.profit, r.currency)} (${percent(r.calculation.effectiveMarginRate)})` : '—'}</td>
-                    <td><span className={r.customized ? 'tag tag-custom' : 'tag'}>{r.customized ? 'Własne' : 'Domyślne'}</span></td>
+                    <td className="num" data-label="Teraz u Ciebie"><span>{money(r.currentPrice, r.currency)}</span></td>
+                    <td className="num" data-label="Zysk"><span>{r.calculation ? `${money(r.calculation.profit, r.currency)} (${percent(r.calculation.effectiveMarginRate)})` : '—'}</span></td>
+                    <td data-label="Ustawienia"><span className={r.customized ? 'tag tag-custom' : 'tag'}>{r.customized ? 'Własne' : 'Domyślne'}</span></td>
                     <td><div className="row-actions">
                       {confirmId === r.salesOfferId ? (
                         <>

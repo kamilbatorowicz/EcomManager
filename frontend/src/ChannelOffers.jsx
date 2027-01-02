@@ -269,8 +269,8 @@ export default function ChannelOffers({ onChange }) {
       {loading && !offers && <p className="muted">Pobieranie ofert…</p>}
       {offers && (shown.length === 0 && orphans.length === 0 ? <p className="muted">Brak ofert na tej platformie.</p> : (
         <div className="table-wrap">
-          <table>
-            <thead><tr><th>Oferta</th><th>ID</th><th className="num">Cena</th><th className="num">Stan</th><th>Status</th><th>Powiązanie</th></tr></thead>
+          <table className="stack">
+            <thead><tr><th>Oferta</th><th className="num">Cena</th><th className="num">Stan</th><th>Status</th><th>Powiązanie</th></tr></thead>
             <tbody>
               {shown.map((o) => {
                 const linked = links.find((l) => keyOf(l) === keyOf(o))
@@ -283,13 +283,12 @@ export default function ChannelOffers({ onChange }) {
                   <tr>
                     <td>
                       <div className="cell-title">{o.title}</div>
-                      <PlatformTag platform={target} />
+                      <div className="offer-meta"><PlatformTag platform={target} /><span className="mono">{o.externalId}</span></div>
                     </td>
-                    <td className="mono">{o.externalId}</td>
-                    <td className="num">{money(o.price, o.currency)}</td>
-                    <td className="num">{o.quantity ?? '—'}</td>
-                    <td><StatusChip status={o.status} /></td>
-                    <td><div className="row-actions">
+                    <td className="num" data-label="Cena"><span>{money(o.price, o.currency)}</span></td>
+                    <td className="num" data-label="Stan"><span>{o.quantity ?? '—'}</span></td>
+                    <td data-label="Status"><StatusChip status={o.status} /></td>
+                    <td className="link-col"><div className="link-cell">
                       {linked ? (
                         <>
                           {bundle ? (
@@ -326,11 +325,6 @@ export default function ChannelOffers({ onChange }) {
                               Wznawiaj automatycznie
                             </label>
                           )}
-                          <button type="button" className="btn" disabled={pushing === linked.id || inSync || (bundle && linked.endedBySystem)}
-                            title={inSync ? 'Stan w sklepie jest już zgodny z ofertą źródłową' : `Wyślij do ${target.name} stan z oferty źródłowej`} onClick={() => pushStock(linked)}>
-                            {pushing === linked.id ? 'Wysyłanie…' : 'Zaktualizuj stan'}
-                          </button>
-                          <button type="button" className="btn" onClick={() => unlink(linked.id)}>Rozłącz</button>
                         </>
                       ) : suppliers.length === 0 ? (
                         <span className="muted link-title">Dodaj ofertę źródłową</span>
@@ -341,26 +335,41 @@ export default function ChannelOffers({ onChange }) {
                             <option value="">Wybierz ofertę źródłową</option>
                             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
                           </select>
-                          <button type="button" className="btn btn-wide" disabled={!choice[keyOf(o)]} onClick={() => link(o)}>Powiąż</button>
-                          {suppliers.length >= 2 && (
-                            <button type="button" className="btn btn-wide" onClick={() => openComposer(o)}>Złóż zestaw</button>
-                          )}
                         </>
                       )}
+                      <div className="link-actions">
+                        {!linked && suppliers.length > 0 && (
+                          <>
+                          <button type="button" className="btn btn-primary" disabled={!choice[keyOf(o)]} onClick={() => link(o)}>Powiąż</button>
+                          {suppliers.length >= 2 && (
+                            <button type="button" className="btn" onClick={() => openComposer(o)}>Złóż zestaw</button>
+                          )}
+                          </>
+                        )}
+                        {linked && (
+                          <>
+                          <button type="button" className="btn" disabled={pushing === linked.id || inSync || (bundle && linked.endedBySystem)}
+                            title={inSync ? 'Stan w sklepie jest już zgodny z ofertą źródłową' : `Wyślij do ${target.name} stan z oferty źródłowej`} onClick={() => pushStock(linked)}>
+                            {pushing === linked.id ? 'Wysyłanie…' : 'Zaktualizuj stan'}
+                          </button>
+                          <button type="button" className="btn" onClick={() => unlink(linked.id)}>Rozłącz</button>
+                          </>
+                        )}
                       {o.status === 'ACTIVE' && (
-                        <button type="button" className="btn btn-quiet" disabled={ending === keyOf(o)} onClick={() => endOffer(o)}>
+                        <button type="button" className="btn btn-quiet link-end" disabled={ending === keyOf(o)} onClick={() => endOffer(o)}>
                           {ending === keyOf(o) ? 'Kończenie…' : 'Zakończ ofertę'}
                         </button>
                       )}
+                      </div>
                     </div></td>
                   </tr>
                   {composer?.key === keyOf(o) && !linked && (
                     <tr key={`composer-${keyOf(o)}`}>
-                      <td colSpan={6}>
+                      <td colSpan={5}>
                         <fieldset className="composer">
                           <legend>Zestaw „{o.title}” — z czego się składa</legend>
                           {composer.rows.map((row, index) => (
-                            <div className="row-actions" key={index}>
+                            <div className="link-actions" key={index}>
                               <select className="link-title" aria-label={`Składnik ${index + 1}`} value={row.supplierOfferId}
                                 onChange={(e) => setRow(index, { supplierOfferId: e.target.value })}>
                                 <option value="">Wybierz ofertę źródłową</option>
@@ -374,15 +383,15 @@ export default function ChannelOffers({ onChange }) {
                               )}
                             </div>
                           ))}
-                          <div className="row-actions">
+                          <div className="link-actions">
                             <label className="muted" htmlFor="composer-discount">Rabat zestawu</label>
                             <input id="composer-discount" type="number" min="0" max="99.99" step="0.5" className="qty" placeholder="0"
                               value={composer.discount} onChange={(e) => setComposer({ ...composer, discount: e.target.value })} />
                             <span className="muted">% (cena nie spadnie poniżej progu opłacalności)</span>
                           </div>
-                          <div className="row-actions">
+                          <div className="link-actions">
                             <button type="button" className="btn" onClick={() => setComposer({ ...composer, rows: [...composer.rows, { supplierOfferId: '', quantity: 1 }] })}>Dodaj składnik</button>
-                            <button type="button" className="btn btn-wide" disabled={!composerValid} onClick={createBundle}>Utwórz zestaw</button>
+                            <button type="button" className="btn btn-primary" disabled={!composerValid} onClick={createBundle}>Utwórz zestaw</button>
                             <button type="button" className="btn" onClick={() => setComposer(null)}>Anuluj</button>
                           </div>
                         </fieldset>
@@ -396,16 +405,15 @@ export default function ChannelOffers({ onChange }) {
                 <tr key={`orphan-${l.id}`}>
                   <td>
                     <div className="cell-title">{l.title}</div>
-                    <PlatformTag platform={platformOf(l.channel)} />
+                    <div className="offer-meta"><PlatformTag platform={platformOf(l.channel)} /><span className="mono">{l.externalId}</span></div>
                   </td>
-                  <td className="mono">{l.externalId}</td>
-                  <td className="num">{money(l.lastPrice, l.currency)}</td>
-                  <td className="num">{l.lastQuantity ?? '—'}</td>
-                  <td><StatusChip status="REMOVED" /></td>
-                  <td><div className="row-actions">
+                  <td className="num" data-label="Cena"><span>{money(l.lastPrice, l.currency)}</span></td>
+                  <td className="num" data-label="Stan"><span>{l.lastQuantity ?? '—'}</span></td>
+                  <td data-label="Status"><StatusChip status="REMOVED" /></td>
+                  <td className="link-col"><div className="link-cell">
                     <span className="link-title">{l.supplierTitle ?? `oferta źródłowa #${l.supplierOfferId}`}</span>
                     <span className="muted link-title">Tej oferty nie ma już w {platformOf(l.channel)?.name}.</span>
-                    <button type="button" className="btn btn-wide" onClick={() => unlink(l.id)}>Rozłącz</button>
+                    <button type="button" className="btn" onClick={() => unlink(l.id)}>Rozłącz</button>
                   </div></td>
                 </tr>
               ))}

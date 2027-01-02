@@ -41,7 +41,7 @@ public class OrderService {
     public record ComponentView(Long supplierOfferId, String title, String externalId, String url, int units) {
     }
 
-    public record OrderView(Long id, Long salesOfferId, String title, String externalId, int quantity,
+    public record OrderView(Long id, Long salesOfferId, Platform channel, String title, String externalId, int quantity,
             Instant orderedAt, Instant expiresAt, Instant purchasedAt, State state, List<ComponentView> components) {
     }
 
@@ -218,7 +218,8 @@ public class OrderService {
                 .map(p -> new ComponentView(p.supplier().getId(), p.supplier().getTitle(),
                         p.supplier().getExternalId(), p.supplier().getUrl(), order.getQuantity() * p.quantity()))
                 .toList();
-        return new OrderView(order.getId(), order.getSalesOfferId(), offer == null ? null : offer.getTitle(),
+        return new OrderView(order.getId(), order.getSalesOfferId(), offer == null ? null : offer.getChannel(),
+                offer == null ? null : offer.getTitle(),
                 offer == null ? null : offer.getExternalId(), order.getQuantity(), order.getOrderedAt(), expires,
                 order.getPurchasedAt(), state, components);
     }

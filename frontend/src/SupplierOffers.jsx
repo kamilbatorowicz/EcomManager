@@ -88,7 +88,7 @@ export default function SupplierOffers({ onChange }) {
       {error && <Notice className="error" role="alert">{error}</Notice>}
       {offers.length === 0 ? <p className="muted">Brak ofert. Dodaj pierwszą linkiem.</p> : (
         <div className="table-wrap">
-          <table>
+          <table className="stack">
             <thead>
               <tr><th>Oferta</th><th className="num">Cena</th><th className="num">Stan</th><th>Czas dostawy</th><th>Status</th><th>Akcje</th></tr>
             </thead>
@@ -99,10 +99,10 @@ export default function SupplierOffers({ onChange }) {
                     {offer.title}
                     {offer.simulated && <span className="badge sim">symulacja</span>}
                   </td>
-                  <td className="num">{money(offer.latest?.price, offer.currency)}</td>
-                  <td className="num">{offer.latest?.quantity ?? '—'}</td>
-                  <td>{offer.latest?.handlingTimeDays != null ? `${offer.latest.handlingTimeDays} dni rob.` : '—'}</td>
-                  <td><StatusChip status={offer.status} /></td>
+                  <td className="num" data-label="Cena"><span>{money(offer.latest?.price, offer.currency)}</span></td>
+                  <td className="num" data-label="Stan"><span>{offer.latest?.quantity ?? '—'}</span></td>
+                  <td data-label="Czas dostawy"><span>{offer.latest?.handlingTimeDays != null ? `${offer.latest.handlingTimeDays} dni rob.` : '—'}</span></td>
+                  <td data-label="Status"><StatusChip status={offer.status} /></td>
                   <td><div className="actions">
                     <button type="button" className="btn" onClick={() => run(() => call(`/api/supplier-offers/${offer.id}/refresh`, { method: 'POST' }), (r) => outcomes[r.outcome])}>Odśwież</button>
                     <button type="button" className="btn" onClick={() => remove(offer)}>Usuń</button>

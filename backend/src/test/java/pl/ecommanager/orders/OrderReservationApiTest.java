@@ -129,6 +129,7 @@ class OrderReservationApiTest {
         verify(channel).updateQuantity("R1", 0); // dostawca ma 2 szt., ale obie są już sprzedane
         mvc.perform(get("/api/orders")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.pending").value(2))
+                .andExpect(jsonPath("$.orders[0].channel").value("ALLEGRO"))
                 .andExpect(jsonPath("$.orders[0].state").value("PENDING"));
     }
 

@@ -93,7 +93,7 @@ export default function SyncPanel({ onRan }) {
   const visibleRuns = expanded ? runs : runs.slice(0, PREVIEW_RUNS)
 
   return (
-    <section className="sync-panel" aria-labelledby="sync-title">
+    <section className="panel sync-panel" aria-labelledby="sync-title">
       <div className="sync-head">
         <div>
           <h3 id="sync-title">Synchronizacja w tle</h3>

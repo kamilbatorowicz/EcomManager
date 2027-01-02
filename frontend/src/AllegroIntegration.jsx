@@ -120,22 +120,22 @@ function AllegroConnectionCard({ role, title }) {
         {error && <Notice className="error" role="alert">{error}</Notice>}
       </div>
       <div className="integration-actions">
-        <button className="button" onClick={connect}
+        <button className="btn btn-primary" onClick={connect}
           disabled={loading || connecting || !connection || connection.state === 'NOT_CONFIGURED'}>
           {connecting ? 'Przekierowywanie…' : connected ? 'Połącz ponownie' : role === 'SUPPLIER' ? 'Połącz konto dostawcy' : 'Połącz z Allegro Sandbox'}
         </button>
         {hasAccount && !confirming && (
-          <button type="button" className="button button-quiet" onClick={() => setConfirming(true)} disabled={disconnecting}>
+          <button type="button" className="btn" onClick={() => setConfirming(true)} disabled={disconnecting}>
             Rozłącz konto
           </button>
         )}
         {hasAccount && confirming && (
           <span className="confirm-group" role="group" aria-label="Potwierdzenie rozłączenia">
             <span className="muted">Usunąć zapisane połączenie?</span>
-            <button type="button" className="button button-danger" onClick={disconnect} disabled={disconnecting}>
+            <button type="button" className="btn btn-danger" onClick={disconnect} disabled={disconnecting}>
               {disconnecting ? 'Rozłączanie…' : 'Tak, rozłącz'}
             </button>
-            <button type="button" className="button button-quiet" onClick={() => setConfirming(false)} disabled={disconnecting}>
+            <button type="button" className="btn" onClick={() => setConfirming(false)} disabled={disconnecting}>
               Anuluj
             </button>
           </span>
