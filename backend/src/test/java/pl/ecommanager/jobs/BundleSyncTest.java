@@ -46,6 +46,11 @@ class BundleSyncTest {
     @Autowired JdbcTemplate jdbc;
     @MockitoBean AllegroSalesChannel channel;
 
+    @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
+
     /** Synchronizacja obsługuje wszystkie zestawy w bazie, więc każdy test zaczyna od pustych ofert sprzedażowych. */
     @BeforeEach
     void cleanOffers() {

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import pl.ecommanager.catalog.model.Platform;
 import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferComponent;
 import pl.ecommanager.catalog.persistence.StockPush;
@@ -30,11 +31,11 @@ import pl.ecommanager.integrations.channel.SalesChannelException;
 @RestController
 @RequestMapping("/api/sales-offers")
 class SalesOfferController {
-    record LinkRequest(Long supplierOfferId, String externalId) {
+    record LinkRequest(Long supplierOfferId, String externalId, Platform channel) {
     }
 
     record BundleRequest(String externalId, List<SalesOfferService.ComponentRequest> components,
-            BigDecimal discountRate) {
+            BigDecimal discountRate, Platform channel) {
     }
 
     record AutoResumeRequest(boolean enabled) {
@@ -88,7 +89,8 @@ class SalesOfferController {
     @PostMapping("/bundle")
     ResponseEntity<SalesOfferView> createBundle(@RequestBody BundleRequest request) {
         var offer = service.createBundle(request.externalId(),
-                request.components() == null ? List.of() : request.components(), request.discountRate());
+                request.components() == null ? List.of() : request.components(), request.discountRate(),
+                request.channel());
         return ResponseEntity.status(HttpStatus.CREATED).body(view(offer));
     }
 
@@ -124,7 +126,7 @@ class SalesOfferController {
         if (request.supplierOfferId() == null) {
             throw new IllegalArgumentException("Wskaż ofertę źródłową.");
         }
-        var result = service.link(request.supplierOfferId(), request.externalId());
+        var result = service.link(request.supplierOfferId(), request.externalId(), request.channel());
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(view(result.offer()));
     }

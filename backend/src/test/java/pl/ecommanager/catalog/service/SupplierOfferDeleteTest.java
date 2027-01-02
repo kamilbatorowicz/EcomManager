@@ -40,6 +40,11 @@ class SupplierOfferDeleteTest {
     @MockitoBean AllegroSalesChannel channel;
 
     @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
+
+    @BeforeEach
     void channelOffers() {
         when(channel.platform()).thenReturn(Platform.ALLEGRO);
         when(channel.listOffers()).thenReturn(List.of(

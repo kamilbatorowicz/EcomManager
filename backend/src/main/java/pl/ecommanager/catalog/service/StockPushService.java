@@ -13,14 +13,14 @@ import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.persistence.StockPush;
 import pl.ecommanager.catalog.persistence.StockPushRepository;
 import pl.ecommanager.catalog.persistence.SupplierOffer;
-import pl.ecommanager.integrations.channel.SalesChannel;
-import pl.ecommanager.orders.service.OrderService;
 import pl.ecommanager.integrations.channel.SalesChannelException;
+import pl.ecommanager.integrations.channel.SalesChannels;
+import pl.ecommanager.orders.service.OrderService;
 
 /** Wysyła stan magazynowy oferty źródłowej do powiązanej oferty w kanale i zapisuje historię prób. */
 @Service
 public class StockPushService {
-    private final SalesChannel channel;
+    private final SalesChannels channels;
     private final SalesOfferRepository salesOffers;
     private final OfferObservationRepository observations;
     private final StockPushRepository pushes;
@@ -29,13 +29,13 @@ public class StockPushService {
     private final SalesOfferParts parts;
     private final OrderService orders;
 
-    public StockPushService(SalesChannel channel, SalesOfferRepository salesOffers,
+    public StockPushService(SalesChannels channels, SalesOfferRepository salesOffers,
             OfferObservationRepository observations, StockPushRepository pushes, TransactionTemplate tx,
             ObservationFreshness freshness, SalesOfferParts parts, OrderService orders) {
         this.orders = orders;
         this.freshness = freshness;
         this.parts = parts;
-        this.channel = channel;
+        this.channels = channels;
         this.salesOffers = salesOffers;
         this.observations = observations;
         this.pushes = pushes;
@@ -63,7 +63,7 @@ public class StockPushService {
             return java.util.Optional.empty();
         }
         try {
-            channel.updateQuantity(offer.getExternalId(), quantity);
+            channels.get(offer.getChannel()).updateQuantity(offer.getExternalId(), quantity);
         } catch (SalesChannelException e) {
             record(offer, quantity, StockPush.FAILED, e.getMessage(), false);
             throw e;

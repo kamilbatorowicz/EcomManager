@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -53,6 +54,11 @@ class FxPricingTest {
     @Autowired OfferObservationRepository observations;
     @Autowired SupplierOfferRepository suppliers;
     @MockitoBean AllegroSalesChannel channel;
+
+    @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
 
     private String idOf(String body) {
         return body.replaceAll(".*?\"id\":(\\d+).*", "$1");

@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -36,6 +37,11 @@ import pl.ecommanager.integrations.channel.ChannelOffer;
 class SalesOfferLinkTest {
     @Autowired MockMvc mvc;
     @MockitoBean AllegroSalesChannel channel;
+
+    @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
 
     private String supplier(String id) throws Exception {
         var response = mvc.perform(post("/api/supplier-offers").contentType(MediaType.APPLICATION_JSON)
@@ -89,5 +95,14 @@ class SalesOfferLinkTest {
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/api/sales-offers").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsLinkToChannelWithoutAdapter() throws Exception {
+        String s = supplier("6660004");
+        mvc.perform(post("/api/sales-offers").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"supplierOfferId\":" + s + ",\"externalId\":\"A1\",\"channel\":\"ALLEGRO_SIMULATED\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("ALLEGRO_SIMULATED")));
     }
 }

@@ -6,7 +6,7 @@ import org.springframework.stereotype.Service;
 import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
-import pl.ecommanager.integrations.channel.SalesChannel;
+import pl.ecommanager.integrations.channel.SalesChannels;
 import pl.ecommanager.pricing.service.PriceRuleService.Overview;
 
 /**
@@ -26,12 +26,12 @@ public class CommissionService {
 
     private final PriceRuleService rules;
     private final SalesOfferRepository salesOffers;
-    private final SalesChannel channel;
+    private final SalesChannels channels;
 
-    public CommissionService(PriceRuleService rules, SalesOfferRepository salesOffers, SalesChannel channel) {
+    public CommissionService(PriceRuleService rules, SalesOfferRepository salesOffers, SalesChannels channels) {
         this.rules = rules;
         this.salesOffers = salesOffers;
-        this.channel = channel;
+        this.channels = channels;
     }
 
     public Result fetchAndStore(Long salesOfferId) {
@@ -50,7 +50,7 @@ public class CommissionService {
                 throw new IllegalStateException(current.calculationError());
             }
             BigDecimal price = current.calculation().price();
-            fee = channel.commissionFor(offer.getExternalId(), price, offer.getCurrency());
+            fee = channels.get(offer.getChannel()).commissionFor(offer.getExternalId(), price, offer.getCurrency());
             BigDecimal next = fee.divide(price, 4, RoundingMode.CEILING);
             boolean stable = next.subtract(rate).abs().compareTo(TOLERANCE) <= 0;
             rate = next;

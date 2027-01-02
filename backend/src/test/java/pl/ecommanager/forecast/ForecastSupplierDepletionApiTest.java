@@ -43,6 +43,11 @@ class ForecastSupplierDepletionApiTest {
     @MockitoBean AllegroSalesChannel channel;
 
     @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
+
+    @BeforeEach
     void clean() {
         jdbc.update("DELETE FROM sales_daily");
         jdbc.update("DELETE FROM price_rule");

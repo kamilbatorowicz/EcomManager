@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -38,6 +39,11 @@ import pl.ecommanager.integrations.channel.ChannelOffer;
 class PriceDefaultsApiTest {
     @Autowired MockMvc mvc;
     @MockitoBean AllegroSalesChannel channel;
+
+    @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
 
     private String idOf(String body) {
         return body.replaceAll(".*?\"id\":(\\d+).*", "$1");

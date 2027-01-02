@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -14,11 +15,13 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import pl.ecommanager.catalog.model.Platform;
 import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.service.SalesOfferParts;
 import pl.ecommanager.integrations.channel.ChannelOrderLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
+import pl.ecommanager.integrations.channel.SalesChannels;
 import pl.ecommanager.orders.persistence.SourceOrder;
 import pl.ecommanager.orders.persistence.SourceOrderRepository;
 
@@ -43,7 +46,7 @@ public class OrderService {
     /** Tyle czasu wstecz zamówienia są wczytywane i pokazywane. */
     private static final Duration SHOWN = Duration.ofDays(14);
 
-    private final SalesChannel channel;
+    private final SalesChannels channels;
     private final SalesOfferRepository salesOffers;
     private final SourceOrderRepository orders;
     private final SalesOfferParts parts;
@@ -51,13 +54,13 @@ public class OrderService {
     private final Clock clock;
     private final Duration window;
 
-    public OrderService(SalesChannel channel, SalesOfferRepository salesOffers, SourceOrderRepository orders,
+    public OrderService(SalesChannels channels, SalesOfferRepository salesOffers, SourceOrderRepository orders,
             SalesOfferParts parts, TransactionTemplate tx, Clock clock,
             @Value("${orders.reservation-hours:24}") int reservationHours) {
         if (reservationHours < 1) {
             throw new IllegalArgumentException("Okno rezerwacji musi mieć co najmniej godzinę.");
         }
-        this.channel = channel;
+        this.channels = channels;
         this.salesOffers = salesOffers;
         this.orders = orders;
         this.parts = parts;
@@ -82,34 +85,42 @@ public class OrderService {
      */
     public ImportResult importOrders() {
         Instant since = lookbackStart();
-        List<ChannelOrderLine> fetched = channel.listOrders(since);
+        Map<Platform, List<ChannelOrderLine>> fetched = new EnumMap<>(Platform.class);
+        for (SalesChannel channel : channels.all()) {
+            fetched.put(channel.platform(), channel.listOrders(since));
+        }
         return tx.execute(status -> {
-            Map<String, SalesOffer> byExternalId = salesOffers.findAll().stream()
-                    .filter(o -> o.getChannel() == channel.platform())
-                    .collect(Collectors.toMap(SalesOffer::getExternalId, Function.identity(), (a, b) -> a));
+            List<SalesOffer> all = salesOffers.findAll();
             Map<String, SourceOrder> existing = orders
                     .findByOrderedAtGreaterThanEqualOrderByOrderedAtDescIdDesc(since).stream()
                     .collect(Collectors.toMap(SourceOrder::getExternalLineId, Function.identity(), (a, b) -> a));
             Set<String> seen = new HashSet<>();
             int added = 0;
             int unknown = 0;
-            for (ChannelOrderLine line : fetched) {
-                seen.add(line.lineId());
-                SalesOffer offer = byExternalId.get(line.externalId());
-                if (offer == null) {
-                    unknown++;
-                    continue;
+            int total = 0;
+            for (var entry : fetched.entrySet()) {
+                // Numer oferty jest unikalny tylko w obrębie kanału, więc dopasowujemy osobno dla każdego.
+                Map<String, SalesOffer> byExternalId = all.stream().filter(o -> o.getChannel() == entry.getKey())
+                        .collect(Collectors.toMap(SalesOffer::getExternalId, Function.identity(), (a, b) -> a));
+                for (ChannelOrderLine line : entry.getValue()) {
+                    total++;
+                    seen.add(line.lineId());
+                    SalesOffer offer = byExternalId.get(line.externalId());
+                    if (offer == null) {
+                        unknown++;
+                        continue;
+                    }
+                    if (existing.containsKey(line.lineId())) {
+                        continue;
+                    }
+                    SourceOrder order = new SourceOrder();
+                    order.setExternalLineId(line.lineId());
+                    order.setSalesOfferId(offer.getId());
+                    order.setOrderedAt(line.orderedAt());
+                    order.setQuantity(line.quantity());
+                    orders.save(order);
+                    added++;
                 }
-                if (existing.containsKey(line.lineId())) {
-                    continue;
-                }
-                SourceOrder order = new SourceOrder();
-                order.setExternalLineId(line.lineId());
-                order.setSalesOfferId(offer.getId());
-                order.setOrderedAt(line.orderedAt());
-                order.setQuantity(line.quantity());
-                orders.save(order);
-                added++;
             }
             int removed = 0;
             for (SourceOrder old : existing.values()) {
@@ -118,7 +129,7 @@ public class OrderService {
                     removed++;
                 }
             }
-            return new ImportResult(fetched.size(), added, removed, unknown);
+            return new ImportResult(total, added, removed, unknown);
         });
     }
 

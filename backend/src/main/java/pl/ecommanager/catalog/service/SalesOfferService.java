@@ -6,17 +6,19 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import pl.ecommanager.catalog.model.Platform;
 import pl.ecommanager.catalog.model.SalesOfferStatus;
-import pl.ecommanager.pricing.persistence.PriceRuleRepository;
 import pl.ecommanager.catalog.persistence.Product;
 import pl.ecommanager.catalog.persistence.ProductRepository;
+import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferComponent;
 import pl.ecommanager.catalog.persistence.SalesOfferComponentRepository;
-import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.persistence.SupplierOffer;
 import pl.ecommanager.integrations.channel.ChannelOffer;
 import pl.ecommanager.integrations.channel.SalesChannel;
+import pl.ecommanager.integrations.channel.SalesChannels;
+import pl.ecommanager.pricing.persistence.PriceRuleRepository;
 
 /** Powiązania własnych ofert w kanale sprzedaży z ofertami źródłowymi. */
 @Service
@@ -24,7 +26,7 @@ public class SalesOfferService {
     public record Link(SalesOffer offer, boolean created) {
     }
 
-    private final SalesChannel channel;
+    private final SalesChannels channels;
     private final SalesOfferRepository salesOffers;
     private final SupplierOfferService supplierOffers;
     private final TransactionTemplate tx;
@@ -35,13 +37,13 @@ public class SalesOfferService {
     public record ComponentRequest(Long supplierOfferId, int quantity) {
     }
 
-    public SalesOfferService(SalesChannel channel, SalesOfferRepository salesOffers,
+    public SalesOfferService(SalesChannels channels, SalesOfferRepository salesOffers,
             SupplierOfferService supplierOffers, TransactionTemplate tx, ProductRepository products,
             SalesOfferComponentRepository components, PriceRuleRepository priceRules) {
         this.priceRules = priceRules;
         this.products = products;
         this.components = components;
-        this.channel = channel;
+        this.channels = channels;
         this.salesOffers = salesOffers;
         this.supplierOffers = supplierOffers;
         this.tx = tx;
@@ -49,11 +51,17 @@ public class SalesOfferService {
 
     /** Wiąże ofertę z kanału z ofertą źródłową. Dane oferty pobieramy z kanału (poza transakcją). */
     public Link link(Long supplierOfferId, String externalId) {
+        return link(supplierOfferId, externalId, null);
+    }
+
+    /** {@code platform} wskazuje kanał sprzedaży; bez niego obowiązuje {@link SalesChannels#DEFAULT}. */
+    public Link link(Long supplierOfferId, String externalId, Platform platform) {
         SupplierOffer supplier = supplierOffers.get(supplierOfferId);
         if (externalId == null || externalId.isBlank()) {
             throw new IllegalArgumentException("Wskaż ofertę z konta sprzedażowego.");
         }
         String id = externalId.trim();
+        SalesChannel channel = channel(platform);
         var existing = salesOffers.findByChannelAndExternalId(channel.platform(), id);
         if (existing.isPresent()) {
             SalesOffer offer = existing.get();
@@ -103,6 +111,11 @@ public class SalesOfferService {
 
     public SalesOffer createBundle(String externalId, List<ComponentRequest> request,
             java.math.BigDecimal discountRate) {
+        return createBundle(externalId, request, discountRate, null);
+    }
+
+    public SalesOffer createBundle(String externalId, List<ComponentRequest> request,
+            java.math.BigDecimal discountRate, Platform platform) {
         java.math.BigDecimal discount = validDiscount(discountRate);
         if (externalId == null || externalId.isBlank()) {
             throw new IllegalArgumentException("Wskaż ofertę z konta sprzedażowego.");
@@ -124,6 +137,7 @@ public class SalesOfferService {
         }
         List<SupplierOffer> suppliers = request.stream().map(c -> supplierOffers.get(c.supplierOfferId())).toList();
         String id = externalId.trim();
+        SalesChannel channel = channel(platform);
         if (salesOffers.findByChannelAndExternalId(channel.platform(), id).isPresent()) {
             throw new IllegalStateException("Ta oferta jest już powiązana.");
         }
@@ -153,6 +167,10 @@ public class SalesOfferService {
             }
             return offer;
         });
+    }
+
+    private SalesChannel channel(Platform platform) {
+        return channels.get(platform != null ? platform : SalesChannels.DEFAULT);
     }
 
     /** Składniki zestawów pogrupowane według id oferty sprzedażowej (zwykłe powiązania nie mają składników). */

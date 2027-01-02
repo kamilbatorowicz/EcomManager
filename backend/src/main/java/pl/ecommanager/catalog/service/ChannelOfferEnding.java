@@ -3,6 +3,7 @@ package pl.ecommanager.catalog.service;
 import java.time.Instant;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import pl.ecommanager.catalog.model.Platform;
 import pl.ecommanager.catalog.model.SalesOfferStatus;
 import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
@@ -10,6 +11,7 @@ import pl.ecommanager.catalog.persistence.StockPush;
 import pl.ecommanager.catalog.persistence.StockPushRepository;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannelException;
+import pl.ecommanager.integrations.channel.SalesChannels;
 
 /**
  * Ręczne zakończenie oferty w kanale (przycisk „Zakończ ofertę”). Działa też dla ofert niepowiązanych.
@@ -18,22 +20,23 @@ import pl.ecommanager.integrations.channel.SalesChannelException;
  */
 @Service
 public class ChannelOfferEnding {
-    private final SalesChannel channel;
+    private final SalesChannels channels;
     private final SalesOfferRepository salesOffers;
     private final StockPushRepository pushes;
     private final TransactionTemplate tx;
 
-    public ChannelOfferEnding(SalesChannel channel, SalesOfferRepository salesOffers, StockPushRepository pushes,
+    public ChannelOfferEnding(SalesChannels channels, SalesOfferRepository salesOffers, StockPushRepository pushes,
             TransactionTemplate tx) {
-        this.channel = channel;
+        this.channels = channels;
         this.salesOffers = salesOffers;
         this.pushes = pushes;
         this.tx = tx;
     }
 
-    public void end(String externalId) {
+    public void end(Platform platform, String externalId) {
+        SalesChannel channel = channels.get(platform);
         Long linkId = tx.execute(status -> salesOffers
-                .findByChannelAndExternalId(channel.platform(), externalId).map(SalesOffer::getId).orElse(null));
+                .findByChannelAndExternalId(platform, externalId).map(SalesOffer::getId).orElse(null));
         try {
             channel.endOffer(externalId);
         } catch (SalesChannelException e) {
