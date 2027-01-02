@@ -70,10 +70,12 @@ public class SalesOfferService {
             }
             throw new IllegalStateException("Ta oferta jest już powiązana z inną ofertą źródłową.");
         }
-        salesOffers.findFirstBySupplierOfferId(supplierOfferId).ifPresent(other -> {
-            throw new IllegalStateException("Ta oferta źródłowa jest już powiązana z ofertą " + other.getExternalId()
-                    + ". Rozłącz ją, aby powiązać inną.");
-        });
+        // W każdym kanale jedno źródło zasila najwyżej jedną zwykłą ofertę; ten sam towar można sprzedawać w kilku.
+        salesOffers.findBySupplierOfferId(supplierOfferId).stream()
+                .filter(other -> other.getChannel() == channel.platform()).findFirst().ifPresent(other -> {
+                    throw new IllegalStateException("Ta oferta źródłowa jest już powiązana z ofertą "
+                            + other.getExternalId() + " w tym kanale. Rozłącz ją, aby powiązać inną.");
+                });
         ChannelOffer data = channel.listOffers().stream().filter(o -> o.externalId().equals(id)).findFirst()
                 .orElseThrow(() -> new ChannelOfferNotFoundException(id));
         return tx.execute(status -> {

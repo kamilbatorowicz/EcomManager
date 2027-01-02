@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import pl.ecommanager.catalog.model.Platform;
 import pl.ecommanager.integrations.allegro.channel.AllegroSalesChannel;
 import pl.ecommanager.integrations.channel.ChannelOffer;
+import pl.ecommanager.integrations.shopify.ShopifySalesChannel;
 
 @SpringBootTest(properties = {
     "spring.config.import=",
@@ -37,10 +38,12 @@ import pl.ecommanager.integrations.channel.ChannelOffer;
 class SingleLinkPerSourceTest {
     @Autowired MockMvc mvc;
     @MockitoBean AllegroSalesChannel channel;
+    @MockitoBean ShopifySalesChannel shopify;
 
     @BeforeEach
     void channelPlatform() {
         when(channel.platform()).thenReturn(Platform.ALLEGRO);
+        when(shopify.platform()).thenReturn(Platform.SHOPIFY);
     }
 
     private String link(String supplierId, String externalId) {
@@ -70,5 +73,23 @@ class SingleLinkPerSourceTest {
         mvc.perform(delete("/api/sales-offers/" + first)).andExpect(status().isNoContent());
         mvc.perform(post("/api/sales-offers").contentType(MediaType.APPLICATION_JSON).content(link(supplier, "L2")))
                 .andExpect(status().isCreated());
+    }
+
+    @Test
+    void linksTheSameSourceOfferInEveryChannel() throws Exception {
+        when(channel.listOffers()).thenReturn(List.of(
+                new ChannelOffer("M1", "Na Allegro", new BigDecimal("10.00"), "PLN", 1, "ACTIVE")));
+        when(shopify.listOffers()).thenReturn(List.of(
+                new ChannelOffer("900", "W sklepie", new BigDecimal("10.00"), "PLN", 1, "ACTIVE")));
+        String supplier = mvc.perform(post("/api/supplier-offers").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"url\":\"https://allegro.pl/oferta/x-4440002\"}")).andReturn().getResponse()
+                .getContentAsString().replaceAll(".*?\"id\":(\\d+).*", "$1");
+
+        mvc.perform(post("/api/sales-offers").contentType(MediaType.APPLICATION_JSON).content(link(supplier, "M1")))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/sales-offers").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"supplierOfferId\":" + supplier + ",\"externalId\":\"900\",\"channel\":\"SHOPIFY\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.channel").value("SHOPIFY"));
     }
 }

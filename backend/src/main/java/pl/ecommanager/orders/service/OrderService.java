@@ -22,6 +22,7 @@ import pl.ecommanager.catalog.service.SalesOfferParts;
 import pl.ecommanager.integrations.channel.ChannelOrderLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannels;
+import pl.ecommanager.integrations.channel.WithoutOrders;
 import pl.ecommanager.orders.persistence.SourceOrder;
 import pl.ecommanager.orders.persistence.SourceOrderRepository;
 
@@ -87,7 +88,9 @@ public class OrderService {
         Instant since = lookbackStart();
         Map<Platform, List<ChannelOrderLine>> fetched = new EnumMap<>(Platform.class);
         for (SalesChannel channel : channels.all()) {
-            fetched.put(channel.platform(), channel.listOrders(since));
+            if (!(channel instanceof WithoutOrders)) {
+                fetched.put(channel.platform(), channel.listOrders(since));
+            }
         }
         return tx.execute(status -> {
             List<SalesOffer> all = salesOffers.findAll();

@@ -275,12 +275,16 @@ function EditDialog({ row, defaults, onClose, onChanged }) {
             <label>Marża (%)<input inputMode="decimal" value={form.margin} onChange={set('margin')} placeholder={hint(defaults?.marginPercent, '%')} /></label>
             <label>Prowizja kanału (%)<input inputMode="decimal" value={form.commission} onChange={set('commission')} placeholder={hint(defaults?.commissionPercent, '%')} /></label>
           </div>
-          <div className="row-actions">
-            <button type="button" className="btn" disabled={fetching || busy} onClick={fetchCommission}
-              title="Pyta Allegro o prowizję dla tej oferty i zapisuje stawkę (dla zapisanych wcześniej ustawień)">
-              {fetching ? 'Pobieranie…' : 'Pobierz prowizję z Allegro'}
-            </button>
-          </div>
+          {row.channel === 'ALLEGRO' ? (
+            <div className="row-actions">
+              <button type="button" className="btn" disabled={fetching || busy} onClick={fetchCommission}
+                title="Pyta Allegro o prowizję dla tej oferty i zapisuje stawkę (dla zapisanych wcześniej ustawień)">
+                {fetching ? 'Pobieranie…' : 'Pobierz prowizję z Allegro'}
+              </button>
+            </div>
+          ) : (
+            <p className="muted">Ten sklep nie podaje prowizji. Wpisz ją ręcznie.</p>
+          )}
           {fetched && <Notice role="status">{fetched}</Notice>}
           <div className="field-pair">
             <label>Koszty dodatkowe ({currency})<input inputMode="decimal" value={form.costs} onChange={set('costs')} placeholder={hint(defaults?.additionalCosts)} /></label>
@@ -400,7 +404,7 @@ export default function PriceRules({ version = 0 }) {
       <header className="tile-head">
         <div>
           <h3>Ceny produktów</h3>
-          <p className="muted">Cena Twojej oferty liczona z ceny dostawcy. Trafia na Allegro dopiero po kliknięciu „Zaktualizuj cenę” i potwierdzeniu.</p>
+          <p className="muted">Cena Twojej oferty liczona z ceny dostawcy. Trafia do sklepu dopiero po kliknięciu „Zaktualizuj cenę” i potwierdzeniu.</p>
         </div>
       </header>
       {rows && rows.length === 0 && <p className="muted">Najpierw powiąż swoją ofertę z ofertą źródłową.</p>}
@@ -450,7 +454,7 @@ export default function PriceRules({ version = 0 }) {
                           <button type="button" className="btn" onClick={() => setHistory(r)}>Historia</button>
                           <button type="button" className="btn btn-wide" disabled={!r.calculation || pushingId === r.salesOfferId
                             || Number(r.calculation?.price) === Number(r.currentPrice)}
-                            title={!r.calculation ? r.calculationError : 'Wyślij wyliczoną cenę na Allegro'}
+                            title={!r.calculation ? r.calculationError : 'Wyślij wyliczoną cenę do sklepu'}
                             onClick={() => setConfirmId(r.salesOfferId)}>
                             {pushingId === r.salesOfferId ? 'Wysyłanie…' : 'Zaktualizuj cenę'}
                           </button>

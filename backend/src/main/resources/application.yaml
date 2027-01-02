@@ -45,6 +45,15 @@ allegro:
   frontend-uri: http://localhost:5173
   debug: ${ALLEGRO_DEBUG:false}
 
+shopify:
+  # adres sklepu, np. mojsklep.myshopify.com
+  store: ${SHOPIFY_STORE:}
+  client-id: ${SHOPIFY_CLIENT_ID:}
+  client-secret: ${SHOPIFY_CLIENT_SECRET:}
+  api-version: ${SHOPIFY_API_VERSION:2026-10}
+  # nazwa lokalizacji magazynowej; potrzebna tylko, gdy produkt jest w kilku
+  location: ${SHOPIFY_LOCATION:}
+
 supplier:
   mock: ${SUPPLIER_MOCK:false}
   allegro:
