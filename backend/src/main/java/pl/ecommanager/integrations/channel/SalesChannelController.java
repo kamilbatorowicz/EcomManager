@@ -1,5 +1,6 @@
 package pl.ecommanager.integrations.channel;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.CacheControl;
@@ -11,31 +12,38 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+import pl.ecommanager.catalog.model.Platform;
 import pl.ecommanager.catalog.service.ChannelOfferEnding;
-import pl.ecommanager.integrations.allegro.channel.AllegroSalesChannel;
 
-/** Własne oferty w kanałach sprzedaży (na razie Allegro Sandbox). */
+/** Własne oferty w kanałach sprzedaży; kanał wskazuje segment adresu, np. „allegro”. */
 @RestController
-@RequestMapping("/api/sales-channels/allegro")
+@RequestMapping("/api/sales-channels/{channel}")
 class SalesChannelController {
-    private final AllegroSalesChannel channel;
+    private final SalesChannels channels;
     private final ChannelOfferEnding ending;
 
-    SalesChannelController(AllegroSalesChannel channel, ChannelOfferEnding ending) {
-        this.channel = channel;
+    SalesChannelController(SalesChannels channels, ChannelOfferEnding ending) {
+        this.channels = channels;
         this.ending = ending;
     }
 
     @GetMapping("/offers")
-    ResponseEntity<List<ChannelOffer>> offers() {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(channel.listOffers());
+    ResponseEntity<List<ChannelOffer>> offers(@PathVariable("channel") String channel) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(channels.get(platform(channel)).listOffers());
     }
 
-    /** Ręczne zakończenie oferty w Allegro (komenda END); nie wymaga, by oferta była powiązana. */
+    /** Ręczne zakończenie oferty w kanale; nie wymaga, by oferta była powiązana. */
     @PostMapping("/offers/{externalId}/end")
-    ResponseEntity<Void> end(@PathVariable String externalId) {
-        ending.end(externalId);
+    ResponseEntity<Void> end(@PathVariable("channel") String channel, @PathVariable("externalId") String externalId) {
+        ending.end(platform(channel), externalId);
         return ResponseEntity.noContent().build();
+    }
+
+    private static Platform platform(String channel) {
+        return Arrays.stream(Platform.values()).filter(p -> p.name().equalsIgnoreCase(channel)).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Nieznany kanał sprzedaży."));
     }
 
     @ExceptionHandler(IllegalStateException.class)

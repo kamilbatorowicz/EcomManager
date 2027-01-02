@@ -55,6 +55,11 @@ class StockAlertApiTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean AllegroSalesChannel channel;
+
+    @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
     @MockitoBean NotificationSender sender;
 
     @BeforeEach

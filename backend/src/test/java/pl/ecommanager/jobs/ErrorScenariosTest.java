@@ -60,6 +60,11 @@ class ErrorScenariosTest {
     @MockitoBean AllegroSalesChannel channel;
 
     @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
+
+    @BeforeEach
     void autoPushOn() throws Exception {
         reset(channel);
         when(channel.platform()).thenReturn(Platform.ALLEGRO);

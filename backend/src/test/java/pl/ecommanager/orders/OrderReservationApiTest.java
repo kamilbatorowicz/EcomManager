@@ -57,6 +57,11 @@ class OrderReservationApiTest {
     @MockitoBean AllegroSalesChannel channel;
 
     @BeforeEach
+    void channelPlatform() {
+        when(channel.platform()).thenReturn(Platform.ALLEGRO);
+    }
+
+    @BeforeEach
     void clean() {
         reset(channel);
         jdbc.update("DELETE FROM source_order");

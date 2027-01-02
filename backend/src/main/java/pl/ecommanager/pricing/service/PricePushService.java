@@ -11,8 +11,8 @@ import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.service.ObservationFreshness;
 import pl.ecommanager.catalog.service.SalesOfferNotFoundException;
 import pl.ecommanager.catalog.service.SalesOfferParts;
-import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannelException;
+import pl.ecommanager.integrations.channel.SalesChannels;
 import pl.ecommanager.pricing.persistence.PricePush;
 import pl.ecommanager.pricing.persistence.PricePushRepository;
 
@@ -20,19 +20,19 @@ import pl.ecommanager.pricing.persistence.PricePushRepository;
 @Service
 public class PricePushService {
     private final PriceRuleService prices;
-    private final SalesChannel channel;
+    private final SalesChannels channels;
     private final SalesOfferRepository salesOffers;
     private final PricePushRepository pushes;
     private final TransactionTemplate tx;
     private final ObservationFreshness freshness;
     private final SalesOfferParts parts;
 
-    public PricePushService(PriceRuleService prices, SalesChannel channel, SalesOfferRepository salesOffers,
+    public PricePushService(PriceRuleService prices, SalesChannels channels, SalesOfferRepository salesOffers,
             PricePushRepository pushes, TransactionTemplate tx, ObservationFreshness freshness, SalesOfferParts parts) {
         this.parts = parts;
         this.freshness = freshness;
         this.prices = prices;
-        this.channel = channel;
+        this.channels = channels;
         this.salesOffers = salesOffers;
         this.pushes = pushes;
         this.tx = tx;
@@ -71,7 +71,7 @@ public class PricePushService {
         SalesOffer offer = tx.execute(status -> salesOffers.findById(salesOfferId)
                 .orElseThrow(() -> new SalesOfferNotFoundException(salesOfferId)));
         try {
-            channel.updatePrice(offer.getExternalId(), price, offer.getCurrency());
+            channels.get(offer.getChannel()).updatePrice(offer.getExternalId(), price, offer.getCurrency());
         } catch (SalesChannelException e) {
             record(offer, price, PricePush.FAILED, e.getMessage(), false);
             throw e;

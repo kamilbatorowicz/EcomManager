@@ -2,12 +2,14 @@ package pl.ecommanager.forecast.service;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import pl.ecommanager.catalog.model.Platform;
 import pl.ecommanager.catalog.model.SalesOfferStatus;
 import pl.ecommanager.catalog.persistence.SalesOffer;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
@@ -16,6 +18,7 @@ import pl.ecommanager.forecast.persistence.SalesDaily;
 import pl.ecommanager.forecast.persistence.SalesDailyRepository;
 import pl.ecommanager.integrations.channel.SaleLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
+import pl.ecommanager.integrations.channel.SalesChannels;
 
 /** Historia sprzedaży: dane testowe z generatora oraz import zamówień z kanału sprzedaży. */
 @Service
@@ -30,17 +33,17 @@ public class SalesHistoryService {
 
     private final SalesOfferRepository salesOffers;
     private final SalesDailyRepository daily;
-    private final SalesChannel channel;
+    private final SalesChannels channels;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final boolean generatorEnabled;
 
-    public SalesHistoryService(SalesOfferRepository salesOffers, SalesDailyRepository daily, SalesChannel channel,
+    public SalesHistoryService(SalesOfferRepository salesOffers, SalesDailyRepository daily, SalesChannels channels,
             TransactionTemplate tx, Clock clock,
             @Value("${forecast.generator-enabled:true}") boolean generatorEnabled) {
         this.salesOffers = salesOffers;
         this.daily = daily;
-        this.channel = channel;
+        this.channels = channels;
         this.tx = tx;
         this.clock = clock;
         this.generatorEnabled = generatorEnabled;
@@ -97,30 +100,42 @@ public class SalesHistoryService {
         }
         LocalDate last = yesterday();
         LocalDate from = last.minusDays(days - 1L);
-        List<SaleLine> lines = channel.listSales(from);
-        Map<String, Map<LocalDate, Integer>> byOffer = new HashMap<>();
-        for (SaleLine line : lines) {
-            if (line.day().isBefore(from) || line.day().isAfter(last)) {
-                continue;
+        int fetched = 0;
+        Map<Platform, Map<String, Map<LocalDate, Integer>>> sales = new EnumMap<>(Platform.class);
+        for (SalesChannel channel : channels.all()) {
+            List<SaleLine> lines = channel.listSales(from);
+            fetched += lines.size();
+            Map<String, Map<LocalDate, Integer>> byOffer = sales.computeIfAbsent(channel.platform(),
+                    k -> new HashMap<>());
+            for (SaleLine line : lines) {
+                if (line.day().isBefore(from) || line.day().isAfter(last)) {
+                    continue;
+                }
+                byOffer.computeIfAbsent(line.externalId(), k -> new HashMap<>()).merge(line.day(), line.quantity(),
+                        Integer::sum);
             }
-            byOffer.computeIfAbsent(line.externalId(), k -> new HashMap<>()).merge(line.day(), line.quantity(),
-                    Integer::sum);
         }
+        int total = fetched;
         return tx.execute(status -> {
             int rows = 0;
             int offers = 0;
-            List<SalesOffer> own = salesOffers.findAll().stream()
-                    .filter(o -> o.getChannel() == channel.platform()).toList();
-            for (SalesOffer offer : own) {
-                Map<LocalDate, Integer> sold = byOffer.getOrDefault(offer.getExternalId(), Map.of());
-                for (LocalDate day = from; !day.isAfter(last); day = day.plusDays(1)) {
-                    storeImported(offer.getId(), day, sold.getOrDefault(day, 0));
-                    rows++;
+            int unknown = 0;
+            List<SalesOffer> all = salesOffers.findAll();
+            for (var entry : sales.entrySet()) {
+                Map<String, Map<LocalDate, Integer>> byOffer = entry.getValue();
+                List<SalesOffer> own = all.stream().filter(o -> o.getChannel() == entry.getKey()).toList();
+                for (SalesOffer offer : own) {
+                    Map<LocalDate, Integer> sold = byOffer.getOrDefault(offer.getExternalId(), Map.of());
+                    for (LocalDate day = from; !day.isAfter(last); day = day.plusDays(1)) {
+                        storeImported(offer.getId(), day, sold.getOrDefault(day, 0));
+                        rows++;
+                    }
+                    offers++;
                 }
-                offers++;
+                long known = own.stream().map(SalesOffer::getExternalId).filter(byOffer::containsKey).count();
+                unknown += byOffer.size() - (int) known;
             }
-            long known = own.stream().map(SalesOffer::getExternalId).filter(byOffer::containsKey).count();
-            return new ImportResult(lines.size(), offers, rows, byOffer.size() - (int) known);
+            return new ImportResult(total, offers, rows, unknown);
         });
     }
 

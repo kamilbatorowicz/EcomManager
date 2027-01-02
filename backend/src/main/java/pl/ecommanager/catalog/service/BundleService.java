@@ -10,8 +10,8 @@ import pl.ecommanager.catalog.persistence.SalesOfferComponentRepository;
 import pl.ecommanager.catalog.persistence.SalesOfferRepository;
 import pl.ecommanager.catalog.persistence.StockPush;
 import pl.ecommanager.catalog.persistence.StockPushRepository;
-import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannelException;
+import pl.ecommanager.integrations.channel.SalesChannels;
 import pl.ecommanager.pricing.service.PricePushService;
 
 /**
@@ -29,7 +29,7 @@ public class BundleService {
         static final SyncOutcome NOTHING = new SyncOutcome(false, false, false, false, false);
     }
 
-    private final SalesChannel channel;
+    private final SalesChannels channels;
     private final SalesOfferRepository salesOffers;
     private final SalesOfferComponentRepository components;
     private final StockPushRepository pushes;
@@ -38,10 +38,10 @@ public class BundleService {
     private final SalesOfferParts parts;
     private final TransactionTemplate tx;
 
-    public BundleService(SalesChannel channel, SalesOfferRepository salesOffers,
+    public BundleService(SalesChannels channels, SalesOfferRepository salesOffers,
             SalesOfferComponentRepository components, StockPushRepository pushes, StockPushService stock,
             PricePushService prices, SalesOfferParts parts, TransactionTemplate tx) {
-        this.channel = channel;
+        this.channels = channels;
         this.salesOffers = salesOffers;
         this.components = components;
         this.pushes = pushes;
@@ -81,7 +81,7 @@ public class BundleService {
             throw new IllegalStateException("Brakuje składnika zestawu, więc nie można wznowić oferty.");
         }
         try {
-            channel.activateOffer(offer.getExternalId());
+            channels.get(offer.getChannel()).activateOffer(offer.getExternalId());
         } catch (SalesChannelException e) {
             record(offer, StockPush.ACTIVATE, quantity, StockPush.FAILED, e.getMessage(), false);
             throw e;
@@ -162,7 +162,7 @@ public class BundleService {
 
     private StockPush end(SalesOffer offer) {
         try {
-            channel.endOffer(offer.getExternalId());
+            channels.get(offer.getChannel()).endOffer(offer.getExternalId());
         } catch (SalesChannelException e) {
             record(offer, StockPush.END, 0, StockPush.FAILED, e.getMessage(), false);
             throw e;
