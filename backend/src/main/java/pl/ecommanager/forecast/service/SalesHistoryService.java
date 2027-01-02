@@ -19,6 +19,7 @@ import pl.ecommanager.forecast.persistence.SalesDailyRepository;
 import pl.ecommanager.integrations.channel.SaleLine;
 import pl.ecommanager.integrations.channel.SalesChannel;
 import pl.ecommanager.integrations.channel.SalesChannels;
+import pl.ecommanager.integrations.channel.WithoutOrders;
 
 /** Historia sprzedaży: dane testowe z generatora oraz import zamówień z kanału sprzedaży. */
 @Service
@@ -103,6 +104,9 @@ public class SalesHistoryService {
         int fetched = 0;
         Map<Platform, Map<String, Map<LocalDate, Integer>>> sales = new EnumMap<>(Platform.class);
         for (SalesChannel channel : channels.all()) {
+            if (channel instanceof WithoutOrders) {
+                continue;
+            }
             List<SaleLine> lines = channel.listSales(from);
             fetched += lines.size();
             Map<String, Map<LocalDate, Integer>> byOffer = sales.computeIfAbsent(channel.platform(),

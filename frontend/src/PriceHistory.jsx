@@ -72,7 +72,7 @@ function Charts({ timeline }) {
   return (
     <div className="history-charts">
       <Chart title="Cena dostawcy" series={supplier} color="#2f6f58" currency={supplier[0]?.currency ?? 'PLN'} />
-      <Chart title="Cena wysłana na Allegro" series={sent} color="#e8590c" currency={sent[0]?.currency ?? 'PLN'} />
+      <Chart title="Cena wysłana do sklepu" series={sent} color="#e8590c" currency={sent[0]?.currency ?? 'PLN'} />
     </div>
   )
 }
@@ -82,19 +82,19 @@ function Entry({ e }) {
   let text
   if (e.kind === 'stock' && e.action === 'END') {
     text = e.status === 'SUCCESS'
-      ? <>Zakończono ofertę na Allegro: brakuje składnika zestawu</>
+      ? <>Zakończono ofertę w sklepie: brakuje składnika zestawu</>
       : <>Nie udało się zakończyć oferty: {e.error}</>
   } else if (e.kind === 'stock' && e.action === 'ACTIVATE') {
     text = e.status === 'SUCCESS'
-      ? <>Wznowiono ofertę na Allegro</>
+      ? <>Wznowiono ofertę w sklepie</>
       : <>Nie udało się wznowić oferty: {e.error}</>
   } else if (e.kind === 'stock') {
     text = e.status === 'SUCCESS'
-      ? <>Wysłano stan na Allegro: {e.previousQuantity ?? '?'} → <strong>{e.quantity} szt.</strong></>
+      ? <>Wysłano stan do sklepu: {e.previousQuantity ?? '?'} → <strong>{e.quantity} szt.</strong></>
       : <>Nie udało się wysłać stanu {e.quantity} szt.: {e.error}</>
   } else if (e.kind === 'push') {
     text = e.status === 'SUCCESS'
-      ? <>Wysłano na Allegro: {money(e.previous, currency)} → <strong>{money(e.price, currency)}</strong></>
+      ? <>Wysłano do sklepu: {money(e.previous, currency)} → <strong>{money(e.price, currency)}</strong></>
       : <>Nie udało się wysłać {money(e.price, currency)}: {e.error}</>
   } else if (e.status === 'OK') {
     text = e.previous == null
@@ -138,7 +138,7 @@ export default function PriceHistory({ row, onClose }) {
       </header>
       {error && <Notice className="error" role="alert">{error}</Notice>}
       {!timeline && !error && <p className="muted">Ładowanie historii…</p>}
-      {timeline && timeline.length === 0 && <p className="muted">Brak historii. Odśwież ofertę źródłową albo wyślij cenę lub stan na Allegro.</p>}
+      {timeline && timeline.length === 0 && <p className="muted">Brak historii. Odśwież ofertę źródłową albo wyślij cenę lub stan do sklepu.</p>}
       {timeline && timeline.length > 0 && (
         <>
           <Charts timeline={timeline} />

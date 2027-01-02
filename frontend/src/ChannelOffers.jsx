@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import Notice from './Notice.jsx'
 import { useConfirm } from './ConfirmDialog.jsx'
-import { PlatformFilter, PlatformTag } from './PlatformFilter.jsx'
-import { platforms } from './platforms.js'
+import { PlatformFilter, PlatformTag, salesPlatforms } from './PlatformFilter.jsx'
+import { platformOf } from './platforms.js'
 import StatusChip from './StatusChip.jsx'
 import { money } from './format.js'
 
@@ -21,6 +21,19 @@ export function wantedQuantity(latest) {
   if (latest.status !== 'OK') return null
   if (latest.available === false) return 0
   return latest.quantity == null ? null : Math.max(0, latest.quantity)
+}
+
+/** Identyfikator wiersza: numer oferty jest unikalny tylko w obrębie kanału. */
+const keyOf = (offer) => `${offer.channel}:${offer.externalId}`
+
+/** Shopify pokazujemy tylko, gdy sklep jest skonfigurowany w .env. */
+async function channelOffers(platform) {
+  if (platform.key === 'shopify') {
+    const status = await call('/api/integrations/shopify/status')
+    if (!status.configured) return null
+  }
+  const offers = await call(`/api/sales-channels/${platform.key}/offers`)
+  return offers.map((o) => ({ ...o, channel: platform.key.toUpperCase() }))
 }
 
 // Kolejność ważności ryzyka; UNKNOWN na końcu, żeby znane ryzyko wygrywało z brakiem danych.
@@ -55,20 +68,26 @@ export default function ChannelOffers({ onChange }) {
   const [notice, setNotice] = useState('')
   const [confirm, confirmDialog] = useConfirm()
   const [error, setError] = useState('')
+  // Kanały, z których udało się pobrać listę, i błędy pozostałych (jeden sklep nie blokuje drugiego).
+  const [loaded, setLoaded] = useState([])
+  const [channelErrors, setChannelErrors] = useState([])
 
   const load = async () => {
     setLoading(true)
     setError('')
     try {
-      const [channelOffers, salesOffers, supplierOffers, forecast] = await Promise.all([
-        call('/api/sales-channels/allegro/offers'),
+      const [channels, salesOffers, supplierOffers, forecast] = await Promise.all([
+        Promise.allSettled(salesPlatforms.map(channelOffers)),
         call('/api/sales-offers'),
         call('/api/supplier-offers'),
         // Prognoza jest dodatkiem: jej błąd nie może zablokować listy ofert.
         call('/api/forecast').catch(() => ({ forecasts: [] })),
       ])
       setForecasts(forecast.forecasts ?? [])
-      setOffers(channelOffers)
+      setOffers(channels.flatMap((result) => result.value ?? []))
+      setLoaded(salesPlatforms.filter((_, i) => channels[i].value).map((p) => p.key.toUpperCase()))
+      setChannelErrors(channels.map((result, i) => result.status === 'rejected'
+        ? `${salesPlatforms[i].name}: ${result.reason.message}` : null).filter(Boolean))
       setLinks(salesOffers)
       setSuppliers(supplierOffers)
     } catch (e) {
@@ -93,11 +112,11 @@ export default function ChannelOffers({ onChange }) {
 
   useEffect(() => { load() }, [])
 
-  const link = (externalId) =>
+  const link = (offer) =>
     act(() => call('/api/sales-offers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ supplierOfferId: Number(choice[externalId]), externalId }),
+      body: JSON.stringify({ supplierOfferId: Number(choice[keyOf(offer)]), externalId: offer.externalId, channel: offer.channel }),
     }), 'Oferty zostały powiązane.')
 
   const [pushing, setPushing] = useState(null)
@@ -118,7 +137,7 @@ export default function ChannelOffers({ onChange }) {
 
   // Zestaw: jedna oferta własna złożona z kilku ofert źródłowych (każda w podanej liczbie sztuk).
   const [composer, setComposer] = useState(null)
-  const openComposer = (externalId) => setComposer({ externalId, discount: '', rows: [{ supplierOfferId: '', quantity: 1 }, { supplierOfferId: '', quantity: 1 }] })
+  const openComposer = (offer) => setComposer({ key: keyOf(offer), externalId: offer.externalId, channel: offer.channel, discount: '', rows: [{ supplierOfferId: '', quantity: 1 }, { supplierOfferId: '', quantity: 1 }] })
   const setRow = (index, patch) => setComposer({ ...composer, rows: composer.rows.map((row, i) => (i === index ? { ...row, ...patch } : row)) })
   const composerValid = composer && composer.rows.length >= 2
     && composer.rows.every((row) => row.supplierOfferId && Number(row.quantity) >= 1)
@@ -130,6 +149,7 @@ export default function ChannelOffers({ onChange }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         externalId: composer.externalId,
+        channel: composer.channel,
         components: composer.rows.map((row) => ({ supplierOfferId: Number(row.supplierOfferId), quantity: Number(row.quantity) })),
         discountRate: percentToRate(composer.discount),
       }),
@@ -162,7 +182,7 @@ export default function ChannelOffers({ onChange }) {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rate: percentToRate(text) }),
-    }), 'Rabat zestawu został zapisany. Nowa cena trafi na Allegro po wysłaniu ceny albo synchronizacji.')
+    }), 'Rabat zestawu został zapisany. Nowa cena trafi do sklepu po wysłaniu ceny albo synchronizacji.')
       .then(() => setDiscountDraft(({ [linked.id]: _removed, ...rest }) => rest))
   }
 
@@ -172,23 +192,24 @@ export default function ChannelOffers({ onChange }) {
     body: JSON.stringify({ enabled }),
   }), enabled ? 'Automatyczne wznawianie włączone.' : 'Automatyczne wznawianie wyłączone.')
 
-  // Ręczne zakończenie oferty na Allegro (END). Nie wymaga powiązania; aplikacja nie wznawia takiej oferty.
+  // Ręczne zakończenie oferty w kanale. Nie wymaga powiązania; aplikacja nie wznawia takiej oferty.
   const [ending, setEnding] = useState(null)
   const endOffer = async (offer) => {
+    const platformInfo = platformOf(offer.channel)
     const ok = await confirm({
-      title: 'Zakończyć ofertę na Allegro?',
+      title: `Zakończyć ofertę w ${platformInfo.name}?`,
       message: `„${offer.title}” przestanie być aktywna.`,
-      details: 'Aplikacja nie wznowi tej oferty. Wznowisz ją tylko ręcznie w Allegro.',
+      details: `Aplikacja nie wznowi tej oferty. Wznowisz ją tylko ręcznie w ${platformInfo.name}.`,
       confirmLabel: 'Zakończ ofertę',
       danger: true,
     })
     if (!ok) return
     setError('')
     setNotice('')
-    setEnding(offer.externalId)
+    setEnding(keyOf(offer))
     try {
-      await call(`/api/sales-channels/allegro/offers/${offer.externalId}/end`, { method: 'POST' })
-      setNotice(`Oferta „${offer.title}” została zakończona na Allegro.`)
+      await call(`/api/sales-channels/${platformInfo.key}/offers/${offer.externalId}/end`, { method: 'POST' })
+      setNotice(`Oferta „${offer.title}” została zakończona w ${platformInfo.name}.`)
     } catch (e) {
       setError(`Nie udało się zakończyć „${offer.title}”: ${e.message}`)
     } finally {
@@ -199,12 +220,12 @@ export default function ChannelOffers({ onChange }) {
 
   const unlink = (id) => act(() => call(`/api/sales-offers/${id}`, { method: 'DELETE' }), 'Powiązanie zostało usunięte.')
 
-  // Ta lista pochodzi z konta Allegro; kolejne platformy dołożą swoje oferty tutaj.
-  const allegro = platforms.find((p) => p.key === 'allegro')
-  const shown = (offers ?? []).filter(() => platform === 'all' || platform === 'allegro')
-  // Powiązania z ofertami, których konto Allegro już nie zwraca (np. wyczyszczone przez sandbox).
-  const orphans = offers && (platform === 'all' || platform === 'allegro')
-    ? links.filter((l) => !offers.some((o) => o.externalId === l.externalId))
+  const inFilter = (channel) => platform === 'all' || platformOf(channel)?.key === platform
+  const shown = (offers ?? []).filter((o) => inFilter(o.channel))
+  // Powiązania z ofertami, których sklep już nie zwraca (np. wyczyszczone przez sandbox).
+  const orphans = offers
+    ? links.filter((l) => inFilter(l.channel) && loaded.includes(l.channel)
+        && !offers.some((o) => keyOf(o) === keyOf(l)))
     : []
 
   return (
@@ -212,13 +233,14 @@ export default function ChannelOffers({ onChange }) {
       <header className="tile-head">
         <div>
           <h3 id="channel-title">Moje oferty</h3>
-          <p className="muted">Oferty z Twojego konta Allegro. Powiąż je z ofertą źródłową albo złóż z kilku źródeł zestaw.</p>
+          <p className="muted">Oferty z Twoich kont sprzedażowych. Powiąż je z ofertą źródłową albo złóż z kilku źródeł zestaw.</p>
         </div>
         <button type="button" className="btn" onClick={load} disabled={loading}>{loading ? 'Odświeżanie…' : 'Odśwież'}</button>
       </header>
       <PlatformFilter value={platform} onChange={setPlatform} />
       {notice && <Notice role="status">{notice}</Notice>}
       {error && <Notice className="error" role="alert">{error}</Notice>}
+      {channelErrors.map((message) => <Notice key={message} className="error" role="alert">{message}</Notice>)}
       {loading && !offers && <p className="muted">Pobieranie ofert…</p>}
       {offers && (shown.length === 0 && orphans.length === 0 ? <p className="muted">Brak ofert na tej platformie.</p> : (
         <div className="table-wrap">
@@ -226,16 +248,17 @@ export default function ChannelOffers({ onChange }) {
             <thead><tr><th>Oferta</th><th>ID</th><th className="num">Cena</th><th className="num">Stan</th><th>Status</th><th>Powiązanie</th></tr></thead>
             <tbody>
               {shown.map((o) => {
-                const linked = links.find((l) => l.externalId === o.externalId)
+                const linked = links.find((l) => keyOf(l) === keyOf(o))
+                const target = platformOf(o.channel)
                 const bundle = linked?.components?.length > 0
                 const wanted = linked && !bundle ? wantedQuantity(suppliers.find((s) => s.id === linked.supplierOfferId)?.latest) : null
                 const inSync = wanted != null && o.quantity != null && wanted === o.quantity
                 return (
-                  <Fragment key={o.externalId}>
+                  <Fragment key={keyOf(o)}>
                   <tr>
                     <td>
                       <div className="cell-title">{o.title}</div>
-                      <PlatformTag platform={allegro} />
+                      <PlatformTag platform={target} />
                     </td>
                     <td className="mono">{o.externalId}</td>
                     <td className="num">{money(o.price, o.currency)}</td>
@@ -255,7 +278,7 @@ export default function ChannelOffers({ onChange }) {
                           <SourceStockHint forecast={worstForecast(forecasts, linked.id)} />
                           {bundle && linked.endedBySystem && (
                             <button type="button" className="btn" disabled={pushing === linked.id} onClick={() => resume(linked)}
-                              title="Aktywuj ofertę na Allegro i ustaw stan z dostępnych składników">Wznów</button>
+                              title={`Aktywuj ofertę w ${target.name} i ustaw stan z dostępnych składników`}>Wznów</button>
                           )}
                           {bundle && (() => {
                             const current = String(Number(((linked.discountRate ?? 0) * 100).toFixed(2)))
@@ -279,7 +302,7 @@ export default function ChannelOffers({ onChange }) {
                             </label>
                           )}
                           <button type="button" className="btn" disabled={pushing === linked.id || inSync || (bundle && linked.endedBySystem)}
-                            title={inSync ? 'Stan na Allegro jest już zgodny z ofertą źródłową' : 'Wyślij na Allegro stan z oferty źródłowej'} onClick={() => pushStock(linked)}>
+                            title={inSync ? 'Stan w sklepie jest już zgodny z ofertą źródłową' : `Wyślij do ${target.name} stan z oferty źródłowej`} onClick={() => pushStock(linked)}>
                             {pushing === linked.id ? 'Wysyłanie…' : 'Zaktualizuj stan'}
                           </button>
                           <button type="button" className="btn" onClick={() => unlink(linked.id)}>Rozłącz</button>
@@ -288,26 +311,26 @@ export default function ChannelOffers({ onChange }) {
                         <span className="muted link-title">Dodaj ofertę źródłową</span>
                       ) : (
                         <>
-                          <select className="link-title" aria-label="Oferta źródłowa" value={choice[o.externalId] ?? ''}
-                            onChange={(e) => setChoice({ ...choice, [o.externalId]: e.target.value })}>
+                          <select className="link-title" aria-label="Oferta źródłowa" value={choice[keyOf(o)] ?? ''}
+                            onChange={(e) => setChoice({ ...choice, [keyOf(o)]: e.target.value })}>
                             <option value="">Wybierz ofertę źródłową</option>
                             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
                           </select>
-                          <button type="button" className="btn btn-wide" disabled={!choice[o.externalId]} onClick={() => link(o.externalId)}>Powiąż</button>
+                          <button type="button" className="btn btn-wide" disabled={!choice[keyOf(o)]} onClick={() => link(o)}>Powiąż</button>
                           {suppliers.length >= 2 && (
-                            <button type="button" className="btn btn-wide" onClick={() => openComposer(o.externalId)}>Złóż zestaw</button>
+                            <button type="button" className="btn btn-wide" onClick={() => openComposer(o)}>Złóż zestaw</button>
                           )}
                         </>
                       )}
                       {o.status === 'ACTIVE' && (
-                        <button type="button" className="btn btn-quiet" disabled={ending === o.externalId} onClick={() => endOffer(o)}>
-                          {ending === o.externalId ? 'Kończenie…' : 'Zakończ ofertę'}
+                        <button type="button" className="btn btn-quiet" disabled={ending === keyOf(o)} onClick={() => endOffer(o)}>
+                          {ending === keyOf(o) ? 'Kończenie…' : 'Zakończ ofertę'}
                         </button>
                       )}
                     </div></td>
                   </tr>
-                  {composer?.externalId === o.externalId && !linked && (
-                    <tr key={`composer-${o.externalId}`}>
+                  {composer?.key === keyOf(o) && !linked && (
+                    <tr key={`composer-${keyOf(o)}`}>
                       <td colSpan={6}>
                         <fieldset className="composer">
                           <legend>Zestaw „{o.title}” — z czego się składa</legend>
@@ -348,7 +371,7 @@ export default function ChannelOffers({ onChange }) {
                 <tr key={`orphan-${l.id}`}>
                   <td>
                     <div className="cell-title">{l.title}</div>
-                    <PlatformTag platform={allegro} />
+                    <PlatformTag platform={platformOf(l.channel)} />
                   </td>
                   <td className="mono">{l.externalId}</td>
                   <td className="num">{money(l.lastPrice, l.currency)}</td>
@@ -356,7 +379,7 @@ export default function ChannelOffers({ onChange }) {
                   <td><StatusChip status="REMOVED" /></td>
                   <td><div className="row-actions">
                     <span className="link-title">{l.supplierTitle ?? `oferta źródłowa #${l.supplierOfferId}`}</span>
-                    <span className="muted link-title">Tej oferty nie ma już na koncie Allegro.</span>
+                    <span className="muted link-title">Tej oferty nie ma już w {platformOf(l.channel)?.name}.</span>
                     <button type="button" className="btn btn-wide" onClick={() => unlink(l.id)}>Rozłącz</button>
                   </div></td>
                 </tr>

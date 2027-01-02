@@ -27,7 +27,7 @@ export function intervalLabel(seconds) {
   return seconds >= 60 && seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`
 }
 
-/** Synchronizacja w tle: odświeżanie ofert źródłowych i (opcjonalnie) wysyłka zmian na Allegro. */
+/** Synchronizacja w tle: odświeżanie ofert źródłowych i (opcjonalnie) wysyłka zmian do sklepów. */
 export default function SyncPanel({ onRan }) {
   const [status, setStatus] = useState(null)
   const [runs, setRuns] = useState([])
@@ -105,12 +105,12 @@ export default function SyncPanel({ onRan }) {
       <div className="sync-switches">
         <Switch checked={status.enabled} onChange={(enabled) => save({ enabled })}>Włączona</Switch>
         <Switch checked={status.autoPush} onChange={(autoPush) => save({ autoPush })}>
-          Wysyłaj zmiany na Allegro automatycznie
+          Wysyłaj zmiany do sklepów automatycznie
         </Switch>
       </div>
 
       {status.autoPush
-        ? <Notice className="sync-warning" dismissible={false}>Zmienione ceny i stany będą wysyłane na Allegro bez potwierdzenia.</Notice>
+        ? <Notice className="sync-warning" dismissible={false}>Zmienione ceny i stany będą wysyłane do sklepów bez potwierdzenia.</Notice>
         : <p className="muted sync-hint">Bez wysyłki: system tylko odświeża dane i przelicza ceny. Wysyłasz je sam przyciskiem „Zaktualizuj cenę”.</p>}
 
       <form className="sync-interval" onSubmit={saveInterval}>

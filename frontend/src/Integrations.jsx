@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import AllegroIntegration from './AllegroIntegration.jsx'
 import PlatformLogo from './PlatformLogo.jsx'
+import ShopifyIntegration from './ShopifyIntegration.jsx'
 import { platforms } from './platforms.js'
 
 function PlannedPlatform({ platform }) {
@@ -33,7 +34,10 @@ export default function Integrations() {
           </button>
         ))}
       </div>
-      {visible.map((p) => (p.ready ? <AllegroIntegration key={p.key} platform={p} /> : <PlannedPlatform key={p.key} platform={p} />))}
+      {visible.map((p) => {
+        const Card = !p.ready ? PlannedPlatform : p.key === 'shopify' ? ShopifyIntegration : AllegroIntegration
+        return <Card key={p.key} platform={p} />
+      })}
     </>
   )
 }
