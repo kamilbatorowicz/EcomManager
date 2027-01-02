@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import Notice from './Notice.jsx'
+import { PlatformTag } from './PlatformFilter.jsx'
+import { platformOf } from './platforms.js'
 
 async function call(path, options) {
   const response = await fetch(path, options)
@@ -97,7 +99,7 @@ export default function Orders() {
         <p className="muted">Brak zamówień z ostatnich 14 dni. Kliknij „Pobierz zamówienia”, żeby je wczytać.</p>
       ) : (
         <div className="table-wrap">
-          <table>
+          <table className="stack">
             <thead>
               <tr>
                 <th>Zamówiono</th>
@@ -113,13 +115,13 @@ export default function Orders() {
                 const [label, tone] = STATES[o.state] ?? STATES.EXPIRED
                 return (
                   <tr key={o.id}>
-                    <td>{when(o.orderedAt)}</td>
+                    <td data-label="Zamówiono"><span>{when(o.orderedAt)}</span></td>
                     <td>
                       <div className="cell-title">{o.title ?? o.externalId}</div>
-                      <div className="mono muted">{o.externalId}</div>
+                      <div className="offer-meta"><PlatformTag platform={platformOf(o.channel)} /><span className="mono">{o.externalId}</span></div>
                     </td>
-                    <td className="num">{o.quantity}</td>
-                    <td>
+                    <td className="num" data-label="Sztuk"><span>{o.quantity}</span></td>
+                    <td data-label="Kup u dostawcy">
                       <ul className="order-components">
                         {o.components.map((c) => (
                           <li key={c.supplierOfferId}>
@@ -131,7 +133,7 @@ export default function Orders() {
                         ))}
                       </ul>
                     </td>
-                    <td>
+                    <td data-label="Rezerwacja">
                       <span className={`status status-${tone}`}>{label}</span>
                       {o.state === 'PENDING' && <div className="muted estimate">do {when(o.expiresAt)}</div>}
                       {o.state === 'PURCHASED' && <div className="muted estimate">{when(o.purchasedAt)}</div>}

@@ -204,16 +204,14 @@ export default function Forecast() {
         <p className="muted">Brak ofert źródłowych. Dodaj ofertę dostawcy w zakładce „Oferty źródłowe”.</p>
       ) : (
         <div className="table-wrap">
-          <table>
+          <table className="stack forecast-table">
             <thead>
               <tr>
                 <th>Oferta źródłowa</th>
                 <th className="num">Zapas</th>
                 <th>Stan w czasie</th>
-                <th className="num">Spadek u dostawcy dziennie</th>
-                <th className="num">Twoja sprzedaż dziennie</th>
+                <th>Tempo dziennie</th>
                 <th>Starczy na</th>
-                <th>Ryzyko braków</th>
                 <th aria-label="Akcje" />
               </tr>
             </thead>
@@ -228,21 +226,24 @@ export default function Forecast() {
                         <div className="mono muted">{f.externalId}</div>
                         {f.message && <div className="forecast-note">{f.message}</div>}
                       </td>
-                      <td className="num">
-                        {f.stock == null ? '—' : `${number(f.stock, 0)} szt.`}
+                      <td className="num" data-label="Zapas">
+                        <span>{f.stock == null ? '—' : `${number(f.stock, 0)} szt.`}</span>
                         {f.reserved > 0 && <div className="muted estimate">w tym zarezerwowane: {number(f.reserved, 0)}</div>}
                       </td>
-                      <td><StockLine points={f.stockHistory} /></td>
-                      <td className="num">
-                        {f.supplierRate == null ? '—' : `${number(f.supplierRate, 2)} szt.`}
-                        {f.supplierRate != null && <div className="muted estimate">obserwacja: {number(f.supplierObservedDays, 0)} d</div>}
+                      <td data-label="Stan w czasie"><StockLine points={f.stockHistory} /></td>
+                      <td data-label="Tempo dziennie">
+                        <dl className="rates">
+                          <dt title={f.supplierRate != null ? `Spadek stanu u dostawcy, obserwacja ${number(f.supplierObservedDays, 0)} dni` : 'Spadek stanu u dostawcy'}>u dostawcy</dt>
+                          <dd>{f.supplierRate == null ? '—' : `${number(f.supplierRate, 2)} szt.`}</dd>
+                          <dt title="Twoja sprzedaż z powiązanych ofert">Twoja</dt>
+                          <dd>{f.ownRate == null ? '—' : `${number(f.ownRate, 2)} szt.`}</dd>
+                        </dl>
                       </td>
-                      <td className="num">{f.ownRate == null ? '—' : `${number(f.ownRate, 2)} szt.`}</td>
-                      <td>
+                      <td data-label="Starczy na">
                         <Runway days={f.status === 'OK' ? f.daysToStockout : null} riskDays={riskDays} risk={f.risk} />
                         {f.status === 'OK' && f.driver && <div className="muted estimate">{f.driver === 'SUPPLIER' ? 'wg spadku u dostawcy' : 'wg Twojej sprzedaży'}</div>}
+                        <div className="risk-line"><RiskChip risk={f.risk} /></div>
                       </td>
-                      <td><RiskChip risk={f.risk} /></td>
                       <td>
                         {expandable && (
                           <button type="button" className="btn btn-quiet" aria-expanded={openRow === f.supplierOfferId} onClick={() => toggleRow(f)}>
@@ -253,7 +254,7 @@ export default function Forecast() {
                     </tr>
                     {openRow === f.supplierOfferId && (
                       <tr>
-                        <td colSpan={8}>
+                        <td colSpan={6}>
                           <SourceDetail forecast={f} backtest={backtests[f.supplierOfferId]} />
                         </td>
                       </tr>

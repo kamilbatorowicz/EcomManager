@@ -435,3 +435,48 @@
 .shop-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 20px 24px; }
 .shop-status p { margin: 0; flex: 1 1 260px; }
 .shop-status-bad { color: #a33a2a; }
+
+/* ---- Ujednolicenie układu ---- */
+.tile-head > :first-child { flex: 1 1 340px; min-width: 0; }
+.tile-head p, .rule-head p { max-width: 78ch; }
+.sync-panel.panel { margin: 0 0 32px; padding: 22px 24px 24px; border-radius: 14px; }
+.seg-tabs { margin-bottom: 18px; }
+
+.offer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.offer-meta .platform-tag { margin-top: 0; }
+.panel td.link-col { width: 44%; }
+.link-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 260px; }
+.link-cell .link-title { line-height: 1.35; max-width: 62ch; }
+.panel .link-cell select.link-title { width: 100%; max-width: 420px; }
+.link-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; align-self: stretch; }
+.link-actions .link-end { margin-left: auto; }
+.link-actions:empty { display: none; }
+
+.forecast-table th, .forecast-table td { padding-left: 10px; padding-right: 10px; }
+.panel .forecast-table td:first-child { min-width: 170px; }
+.rates { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 2px 10px; margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rates dt { color: var(--muted); }
+.rates dd { margin: 0; text-align: right; }
+.risk-line { margin-top: 6px; }
+
+@media (max-width: 760px) {
+  .seg-tabs { display: flex; }
+  .seg-tab { flex: 1 1 40%; }
+
+  .panel table.stack, .panel table.stack tbody, .panel table.stack tr, .panel table.stack td { display: block; width: auto; min-width: 0; }
+  .panel table.stack thead { display: none; }
+  .panel table.stack tr { padding: 14px 0; border-top: 1px solid var(--border); }
+  .panel table.stack td { padding: 4px 0; border: 0; text-align: left; }
+  .panel table.stack td:first-child { min-width: 0; padding-bottom: 8px; }
+  /* Nazwa pola po lewej, zawartość (także kilka linii) w prawej kolumnie. */
+  .panel table.stack td[data-label] { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 16px; align-content: start; text-align: right; }
+  .panel table.stack td[data-label]::before { content: attr(data-label); grid-column: 1; grid-row: 1 / span 4; color: var(--muted); font-size: .85rem; text-align: left; }
+  .panel table.stack td[data-label] > * { grid-column: 2; justify-self: end; min-width: 0; }
+  .panel table.stack td[data-label] > .runway-cell { justify-self: stretch; align-items: stretch; }
+  .panel table.stack tbody tr:hover td { background: transparent; }
+  .panel table.stack td:last-child:not([data-label]) { padding-top: 10px; }
+  .panel table.stack .row-actions, .link-cell { min-width: 0; }
+  .panel table.stack td.link-col { width: auto; }
+}
+.panel .composer select.link-title { flex: 0 1 420px; width: auto; max-width: 100%; }
+.composer input.qty { height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; font: inherit; }
